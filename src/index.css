@@ -1,0 +1,139 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  /* Core Pistachio Green Palette */
+  --color-deep-emerald: #2E5D2C;
+  --color-on-deep-emerald: #FFFFFF;
+  --color-primary-emerald: #5B8F43;
+  --color-dark-forest: #1B3B1A;
+  --color-on-dark-forest: #FFFFFF;
+  --color-mint-accent: #C7E9A5;
+  --color-on-mint-accent: #1B3B1A;
+  --color-fresh-pistachio: #8FCF6A;
+  --color-pistachio-cream: #F3FBE6;
+
+  /* Semantic Status Tokens (Light) */
+  --color-confirmed: #2E5D2C;
+  --color-confirmed-bg: #EBF6E2;
+  --color-unclear: #926000;
+  --color-unclear-bg: #FFF4D8;
+  --color-missing: #B91C1C;
+  --color-missing-bg: #FDECEC;
+  --color-conflict: #6D28D9;
+  --color-conflict-bg: #F1EBFF;
+  --color-excluded: #475569;
+  --color-excluded-bg: #EDF1F4;
+
+  /* Light Surfaces & Typography */
+  --color-light-bg: #F8FBF4;
+  --color-light-surface: #FFFFFF;
+  --color-light-surface-secondary: #F3FBE6;
+  --color-light-border: #DCE8D0;
+  --color-light-text-primary: #1B3B1A;
+  --color-light-text-secondary: #3D573B;
+  --color-light-text-muted: #556E52;
+
+  /* Dark Surfaces & Typography */
+  --color-dark-bg: #0C170C;
+  --color-dark-surface: #142613;
+  --color-dark-surface-secondary: #1B3B1A;
+  --color-dark-border: #2C4D2A;
+  --color-dark-text-primary: #F3FBE6;
+  --color-dark-text-secondary: #C7E9A5;
+  --color-dark-text-muted: #8FCF6A;
+
+  /* Semantic Status Tokens (Dark) */
+  --color-dark-confirmed: #B7E89A;
+  --color-dark-confirmed-bg: #173317;
+  --color-dark-unclear: #FCD34D;
+  --color-dark-unclear-bg: #362709;
+  --color-dark-missing: #FCA5A5;
+  --color-dark-missing-bg: #3B1414;
+  --color-dark-conflict: #C4B5FD;
+  --color-dark-conflict-bg: #26184A;
+  --color-dark-excluded: #CBD5E1;
+  --color-dark-excluded-bg: #1E293B;
+
+  /* Typography */
+  --font-display: "Inter", system-ui, -apple-system, sans-serif;
+  --font-headline: "Inter", system-ui, -apple-system, sans-serif;
+  --font-title: "Inter", system-ui, -apple-system, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, sans-serif;
+  --font-label: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Radius scale */
+  --radius-sm: 6px;
+  --radius-DEFAULT: 8px;
+  --radius-btn: 10px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-full: 9999px;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: var(--font-body);
+    overflow-x: hidden;
+  }
+
+  :focus-visible {
+    outline: 2px solid #2E5D2C;
+    outline-offset: 2px;
+  }
+
+  .dark :focus-visible {
+    outline-color: #8FCF6A;
+  }
+}
+
+.hero-ambient {
+  background-color: #1B3B1A;
+  background-image:
+    radial-gradient(ellipse 70% 55% at 75% 20%, rgba(143, 207, 106, 0.16), transparent 70%),
+    radial-gradient(ellipse 50% 45% at 15% 85%, rgba(199, 233, 165, 0.10), transparent 65%);
+}
+
+.pb-safe {
+  padding-bottom: max(0px, env(safe-area-inset-bottom));
+}
+
+.mb-safe {
+  margin-bottom: max(0px, env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #FFFFFF !important;
+    color: #1B3B1A !important;
+  }
+  .print-document {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    background: #FFFFFF !important;
+    color: #1B3B1A !important;
+  }
+}

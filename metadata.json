@@ -1,0 +1,6 @@
+{
+  "name": "HaroFree",
+  "description": "Turn vague client requests into evidence-backed project briefs with local rule-based analysis, contradiction detection, deliverables checklists, and PDF export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
