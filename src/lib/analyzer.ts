@@ -10,8 +10,8 @@ import type {
   TaskItem,
   TaskMetrics,
   TaskOwner,
-} from '../types/harofree';
-import { verifyEvidenceSpans } from './schema';
+} from '../types/harofree.ts';
+import { verifyEvidenceSpans } from './schema.ts';
 
 const WORD_NUMBERS: Record<string, number> = {
   one: 1,

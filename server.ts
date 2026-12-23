@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AnalyzeRequestSchema } from './src/lib/schema.ts';
@@ -17,7 +18,8 @@ import { createRateLimiter, createResponseCache } from './server/rateLimiter.ts'
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.PORT) || 3000;
+const parsedPort = Number(process.env.PORT);
+const PORT = Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort < 65536 ? parsedPort : 3000;
 const ANALYZE_TIMEOUT_MS = 35000;
 
 const rateLimiter = createRateLimiter({
@@ -196,29 +198,64 @@ export function createApp() {
 async function startServer() {
   const app = createApp();
   const isProd = process.env.NODE_ENV === 'production';
+  const httpServer = http.createServer(app);
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        // Attach Vite's WebSocket/HMR server directly to Express's httpServer
+        // so it shares PORT instead of leaving /@vite/client pointing at
+        // unreachable side port 24678.
+        hmr: { server: httpServer },
+        watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    if (fs.existsSync(distDir)) {
+    const indexHtmlPath = path.join(distDir, 'index.html');
+    if (fs.existsSync(distDir) && fs.existsSync(indexHtmlPath)) {
       app.use(express.static(distDir));
       app.get('*', (_req: Request, res: Response) => {
-        res.sendFile(path.join(distDir, 'index.html'));
+        res.sendFile(indexHtmlPath);
+      });
+    } else {
+      console.error(
+        `Production frontend build not found at ${indexHtmlPath}. Run "npm run build" before starting.`
+      );
+      app.get('*', (_req: Request, res: Response) => {
+        res.status(503).json({
+          error: 'build_missing',
+          message: 'Production frontend build is missing. Run npm run build before starting.',
+        });
       });
     }
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.on('error', (err: NodeJS.ErrnoException) => {
+    console.error(`Failed to bind server on 0.0.0.0:${PORT}:`, err.message);
+    process.exit(1);
+  });
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(
-      `HaroFree server listening on http://localhost:${PORT} (${isProd ? 'production' : 'development'})`
+      `HaroFree server listening on http://0.0.0.0:${PORT} (${isProd ? 'production' : 'development'})`
     );
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`Received ${signal}, closing HaroFree server...`);
+    httpServer.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
 }
 
 const isDirectEntry =
