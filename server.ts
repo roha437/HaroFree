@@ -4,15 +4,18 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AnalyzeRequestSchema } from './src/lib/schema.ts';
+import { AnalyzeReplyRequestSchema, AnalyzeRequestSchema } from './src/lib/schema.ts';
 import { analyseLocal } from './src/lib/analyzer.ts';
 import {
   callGeminiAnalysis,
+  callGeminiReplyAnalysis,
   GEMINI_MODEL,
   GeminiClientError,
   isGeminiConfigured,
 } from './server/geminiClient.ts';
 import { runHybridAnalysis, type HybridAnalysisResult } from './server/hybridAnalyzer.ts';
+import { runHybridReplyAnalysis } from './server/hybridReplyAnalyzer.ts';
+import type { AnalyzeReplyResponse } from './src/types/harofree.ts';
 import { createRateLimiter, createResponseCache } from './server/rateLimiter.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -33,7 +36,13 @@ const responseCache = createResponseCache<HybridAnalysisResult>({
   maxEntries: 50,
 });
 
+const replyResponseCache = createResponseCache<AnalyzeReplyResponse>({
+  ttlMs: 120_000,
+  maxEntries: 50,
+});
+
 const inFlightRequests = new Map<string, Promise<HybridAnalysisResult>>();
+const inFlightReplyRequests = new Map<string, Promise<AnalyzeReplyResponse>>();
 
 function getClientIp(req: Request): string {
   const forwarded = req.headers['x-forwarded-for'];
@@ -181,6 +190,113 @@ export function createApp() {
     } finally {
       clearTimeout(timer);
       inFlightRequests.delete(cacheKey);
+    }
+  });
+
+  app.post('/api/v1/analyze-reply', async (req: Request, res: Response) => {
+    const ip = getClientIp(req);
+    const limit = rateLimiter.check(ip);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+      res.status(429).json({
+        error: 'quota_exhausted',
+        message: `Rate limit reached. Please wait ${limit.retryAfterSeconds}s and retry, or continue with Local Reply Analysis.`,
+        fallbackAvailable: true,
+      });
+      return;
+    }
+
+    const parsed = AnalyzeReplyRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'invalid_request',
+        message: parsed.error.issues[0]?.message ?? 'Invalid reply analysis request.',
+        fallbackAvailable: true,
+      });
+      return;
+    }
+
+    const payload = parsed.data;
+    const cacheKey = replyResponseCache.hashKey(
+      JSON.stringify({
+        replyText: payload.replyText,
+        domain: payload.domain,
+        questions: payload.questions.map((q) => ({ id: q.id, text: q.text, included: q.included })),
+        findings: payload.findings.map((f) => ({ id: f.id, value: f.value, status: f.status, scope: f.scope })),
+      })
+    );
+
+    const cached = replyResponseCache.get(cacheKey);
+    if (cached) {
+      res.setHeader('X-HaroFree-Cache', 'HIT');
+      res.json(cached);
+      return;
+    }
+
+    const existingFlight = inFlightReplyRequests.get(cacheKey);
+    if (existingFlight) {
+      try {
+        const result = await existingFlight;
+        res.setHeader('X-HaroFree-Cache', 'DEDUP');
+        res.json(result);
+        return;
+      } catch (err) {
+        const gErr =
+          err instanceof GeminiClientError
+            ? err
+            : new GeminiClientError(
+                'upstream_error',
+                'Gemini AI could not validate this reply. You can continue with Local Reply Analysis.'
+              );
+        res.status(gErr.httpStatus).json({
+          error: gErr.code,
+          message: gErr.message,
+          fallbackAvailable: true,
+        });
+        return;
+      }
+    }
+
+    if (!isGeminiConfigured()) {
+      res.status(503).json({
+        error: 'missing_key',
+        message:
+          'Gemini AI credentials are not configured on the server. You can continue with Local Reply Analysis.',
+        fallbackAvailable: true,
+      });
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ANALYZE_TIMEOUT_MS);
+
+    const flightPromise = runHybridReplyAnalysis(payload, callGeminiReplyAnalysis, {
+      signal: controller.signal,
+      model: GEMINI_MODEL,
+    });
+    inFlightReplyRequests.set(cacheKey, flightPromise);
+
+    try {
+      const result = await flightPromise;
+      replyResponseCache.set(cacheKey, result);
+      res.setHeader('X-HaroFree-Cache', 'MISS');
+      res.json(result);
+    } catch (err) {
+      const gErr =
+        err instanceof GeminiClientError
+          ? err
+          : new GeminiClientError(
+              'upstream_error',
+              'Gemini AI could not validate this reply. Your reply is preserved—you can continue with Local Reply Analysis.'
+            );
+      res.status(gErr.httpStatus).json({
+        error: gErr.code,
+        message: gErr.message,
+        fallbackAvailable: true,
+      });
+    } finally {
+      clearTimeout(timer);
+      inFlightReplyRequests.delete(cacheKey);
     }
   });
 

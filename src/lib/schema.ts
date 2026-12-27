@@ -77,3 +77,90 @@ export function verifyEvidenceSpans(
     return originalText.slice(span.start, span.end) === span.quote;
   });
 }
+
+/* -------------------------------------------------------------------------- */
+/*  Phase 2: Client Response Validation API Schemas                           */
+/* -------------------------------------------------------------------------- */
+
+export const ReplyClassificationSchema = z.enum([
+  'answered',
+  'partially_answered',
+  'unanswered',
+  'conflicting',
+  'unclear',
+]);
+
+export const AnalyzeReplyQuestionContextSchema = z.object({
+  id: z.string().min(1).max(100),
+  text: z.string().min(1).max(600),
+  relatedFindingId: z.string().min(1).max(100).optional(),
+  relatedLabel: z.string().min(1).max(140),
+  priority: z.enum(['high', 'medium', 'low']),
+  included: z.boolean(),
+});
+
+export const AnalyzeReplyFindingContextSchema = z.object({
+  id: z.string().min(1).max(100),
+  title: z.string().min(1).max(140),
+  category: z.string().min(1).max(80),
+  value: z.string().min(1).max(500),
+  status: FindingStatusSchema,
+  scope: FindingScopeSchema,
+  kind: FindingKindSchema,
+  owner: TaskOwnerSchema.optional(),
+  conflictGroup: z.string().min(1).max(80).optional(),
+});
+
+export const AnalyzeReplyRequestSchema = z.object({
+  replyText: z
+    .string()
+    .trim()
+    .min(1, 'Please paste a client reply before analysing.')
+    .max(8000, 'Maximum reply length is 8,000 characters.'),
+  domain: z.enum(['web', 'ecommerce', 'mobile', 'logo', 'graphic', 'software', 'general']).default('general'),
+  questions: z.array(AnalyzeReplyQuestionContextSchema).max(40).default([]),
+  findings: z.array(AnalyzeReplyFindingContextSchema).max(60).default([]),
+});
+
+export const ReplyProposalResponseItemSchema = z.object({
+  id: z.string().min(1).max(120),
+  questionId: z.string().min(1).max(100).optional(),
+  questionText: z.string().min(1).max(600).optional(),
+  targetFindingId: z.string().min(1).max(100).optional(),
+  targetTitle: z.string().min(1).max(140),
+  targetCategory: z.string().min(1).max(80),
+  targetKind: FindingKindSchema,
+  proposedOwner: TaskOwnerSchema.optional(),
+  previousValueSnapshot: z.string().max(500).optional(),
+  previousStatusSnapshot: FindingStatusSchema.optional(),
+  previousScopeSnapshot: FindingScopeSchema.optional(),
+  replyEvidence: z.array(EvidenceSpanSchema).max(8),
+  proposedValue: z.string().min(1).max(600),
+  proposedStatus: FindingStatusSchema,
+  proposedScope: FindingScopeSchema,
+  classification: ReplyClassificationSchema,
+  reason: z.string().min(1).max(800),
+  isConflict: z.boolean(),
+  isPotentialNewScope: z.boolean(),
+  isConditional: z.boolean().optional(),
+  remainingUnresolvedNote: z.string().max(400).optional(),
+});
+
+export const ReplyVerificationSummarySchema = z.object({
+  geminiCount: z.number().int().nonnegative(),
+  verifiedCount: z.number().int().nonnegative(),
+  droppedQuoteCount: z.number().int().nonnegative(),
+  mergedLocalCount: z.number().int().nonnegative(),
+});
+
+export const AnalyzeReplyResponseSchema = z.object({
+  mode: z.literal('ai'),
+  model: z.string().min(1),
+  proposals: z.array(ReplyProposalResponseItemSchema),
+  summaryNote: z.string().max(400).optional(),
+  verificationSummary: ReplyVerificationSummarySchema.optional(),
+});
+
+export type ValidatedAnalyzeReplyRequest = z.infer<typeof AnalyzeReplyRequestSchema>;
+export type ValidatedAnalyzeReplyResponse = z.infer<typeof AnalyzeReplyResponseSchema>;
+

@@ -9,6 +9,7 @@ import {
   HelpCircle,
   LayoutList,
   MessageSquareMore,
+  MessageSquareReply,
   Network,
   Sparkles,
 } from 'lucide-react';
@@ -180,33 +181,42 @@ export function DependenciesPage() {
           </p>
         </div>
 
-        <div className="inline-flex rounded-[10px] border border-[#DCE8D0] dark:border-[#2C4D2A] bg-white dark:bg-[#142613] p-1 shrink-0 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => setViewMode('map')}
-            aria-pressed={viewMode === 'map'}
-            className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-              viewMode === 'map'
-                ? 'bg-[#2E5D2C] text-white dark:bg-[#8FCF6A] dark:text-[#1B3B1A]'
-                : 'text-[#3D573B] dark:text-[#C7E9A5] hover:bg-[#F3FBE6] dark:hover:bg-[#1B3B1A]'
-            }`}
+        <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+          <Link
+            to="/replies"
+            className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] text-xs font-medium border border-[#2E5D2C]/30 dark:border-[#8FCF6A]/40 bg-[#EBF6E2] dark:bg-[#1B3B1A] text-[#2E5D2C] dark:text-[#C7E9A5] hover:bg-[#DCEFD0] dark:hover:bg-[#234A22]"
           >
-            <Network className="w-3.5 h-3.5" />
-            Interactive map
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('list')}
-            aria-pressed={viewMode === 'list'}
-            className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-              viewMode === 'list'
-                ? 'bg-[#2E5D2C] text-white dark:bg-[#8FCF6A] dark:text-[#1B3B1A]'
-                : 'text-[#3D573B] dark:text-[#C7E9A5] hover:bg-[#F3FBE6] dark:hover:bg-[#1B3B1A]'
-            }`}
-          >
-            <LayoutList className="w-3.5 h-3.5" />
-            Simplified list
-          </button>
+            <MessageSquareReply className="w-3.5 h-3.5" />
+            Paste client reply
+          </Link>
+          <div className="inline-flex rounded-[10px] border border-[#DCE8D0] dark:border-[#2C4D2A] bg-white dark:bg-[#142613] p-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setViewMode('map')}
+              aria-pressed={viewMode === 'map'}
+              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                viewMode === 'map'
+                  ? 'bg-[#2E5D2C] text-white dark:bg-[#8FCF6A] dark:text-[#1B3B1A]'
+                  : 'text-[#3D573B] dark:text-[#C7E9A5] hover:bg-[#F3FBE6] dark:hover:bg-[#1B3B1A]'
+              }`}
+            >
+              <Network className="w-3.5 h-3.5" />
+              Interactive map
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              aria-pressed={viewMode === 'list'}
+              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                viewMode === 'list'
+                  ? 'bg-[#2E5D2C] text-white dark:bg-[#8FCF6A] dark:text-[#1B3B1A]'
+                  : 'text-[#3D573B] dark:text-[#C7E9A5] hover:bg-[#F3FBE6] dark:hover:bg-[#1B3B1A]'
+              }`}
+            >
+              <LayoutList className="w-3.5 h-3.5" />
+              Simplified list
+            </button>
+          </div>
         </div>
       </header>
 

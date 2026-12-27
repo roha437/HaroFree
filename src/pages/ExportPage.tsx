@@ -20,7 +20,7 @@ const SECTION_OPTIONS: Array<{ key: ExportSectionKey; label: string }> = [
 ];
 
 export function ExportPage() {
-  const { state, dispatch, showToast } = useProject();
+  const { state, orderedQuestions, dispatch, showToast } = useProject();
   const [format, setFormat] = useState<ExportFormat>('pdf');
   const [exporting, setExporting] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
@@ -34,11 +34,11 @@ export function ExportPage() {
         originalMessage: state.originalMessage,
         findings: state.findings,
         tasks: state.tasks,
-        questions: state.questions,
+        questions: orderedQuestions,
         briefSections: state.briefSections,
         selectedSections: state.selectedExportSections,
       }),
-    [state]
+    [state, orderedQuestions]
   );
 
   const markdownOutput = useMemo(() => renderMarkdown(doc), [doc]);

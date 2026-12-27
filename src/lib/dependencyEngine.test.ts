@@ -2,16 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   analyseLocal,
+  buildDefaultMessagePreview,
+  deriveBriefSections,
   deriveConflictGroups,
   deriveQuestions,
   deriveTasks,
 } from './analyzer.ts';
 import {
   buildDependencyGraph,
+  selectOrderedQuestions,
   sortQuestionsByImpact,
   SYSTEM_GUIDANCE_LABEL,
 } from './dependencyEngine.ts';
-import type { Finding, TaskItem } from '../types/harofree.ts';
+import { buildDocumentModel } from './exportModel.ts';
+import type { ExportSectionKey, Finding, TaskItem } from '../types/harofree.ts';
 
 function runPipeline(text: string) {
   const analysis = analyseLocal(text);
@@ -380,4 +384,77 @@ test('Edge cases: excluded requirements, manual tasks, multiple blockers, missin
   assert.equal(questions[0].id, 'q-low', 'Original questions array must NOT be mutated');
   assert.equal(sorted[0].id, 'q-pages');
   assert.equal(sorted[sorted.length - 1].id, 'q-low');
+});
+
+test('12. Phase 1 regression: shared question ordering selector aligns display, preview, and export for "Build a modern website quickly."', () => {
+  const { analysis, tasks, questions, graph } = runPipeline('Build a modern website quickly.');
+  assert.ok(questions.length >= 3, 'Expected multiple clarification questions');
+
+  // Exclude one question to confirm exclusions stay excluded in both modes
+  const withExclusion = questions.map((q, idx) => (idx === 1 ? { ...q, included: false } : q));
+  const excludedId = withExclusion[1].id;
+
+  const manualOrdered = selectOrderedQuestions(withExclusion, 'manual', graph.questionImpacts);
+  const impactOrdered = selectOrderedQuestions(withExclusion, 'impact', graph.questionImpacts);
+
+  // Manual ordering matches original sequence exactly and does not mutate input
+  assert.deepEqual(
+    manualOrdered.map((q) => q.id),
+    withExclusion.map((q) => q.id)
+  );
+  assert.notEqual(manualOrdered, withExclusion);
+
+  // Impact ordering matches sortQuestionsByImpact deterministically
+  const expectedImpactIds = sortQuestionsByImpact(withExclusion, graph.questionImpacts).map((q) => q.id);
+  assert.deepEqual(
+    impactOrdered.map((q) => q.id),
+    expectedImpactIds
+  );
+
+  // Build message preview from impactOrdered and confirm exact numbered line order matches included impactOrdered questions
+  const impactIncluded = impactOrdered.filter((q) => q.included);
+  assert.equal(
+    impactIncluded.some((q) => q.id === excludedId),
+    false,
+    'Excluded question must remain excluded in impact mode'
+  );
+
+  const preview = buildDefaultMessagePreview(impactOrdered);
+  const previewLines = preview
+    .split('\n')
+    .filter((line) => /^\d+\.\s+/.test(line))
+    .map((line) => line.replace(/^\d+\.\s+/, ''));
+  assert.deepEqual(
+    previewLines,
+    impactIncluded.map((q) => q.text),
+    'Auto-generated client message preview must match displayed impact order'
+  );
+
+  // Exported document model must also match the exact same ordered included questions
+  const briefSections = deriveBriefSections(analysis.suggestedTitle, analysis.findings, tasks);
+  const selectedSections: Record<ExportSectionKey, boolean> = {
+    overview: true,
+    requirements: true,
+    exclusions: true,
+    responsibilities: true,
+    checklist: true,
+    unresolved: true,
+    questions: true,
+    evidence: false,
+  };
+  const docModel = buildDocumentModel({
+    projectTitle: analysis.suggestedTitle,
+    analysisMode: 'local',
+    originalMessage: 'Build a modern website quickly.',
+    findings: analysis.findings,
+    tasks,
+    questions: impactOrdered,
+    briefSections,
+    selectedSections,
+  });
+  assert.deepEqual(
+    docModel.questions.map((q) => q.text),
+    impactIncluded.map((q) => q.text),
+    'Exported document questions must follow selected ordering and omit excluded questions'
+  );
 });

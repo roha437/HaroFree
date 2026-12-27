@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowDown, ArrowUp, Check, Copy, Network, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Copy, MessageSquareReply, Network, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { EmptyProjectPrompt } from '../components/EmptyProjectPrompt';
 import { PriorityBadge } from '../components/StatusBadge';
@@ -8,23 +8,15 @@ import { ImpactLevelBadge } from '../components/DecisionImpactCard';
 import { Modal } from '../components/ConfirmModal';
 import { useProject } from '../state/projectStore';
 import { copyToClipboard } from '../lib/clipboard';
-import { sortQuestionsByImpact } from '../lib/dependencyEngine';
 import type { QuestionPriority } from '../types/harofree';
 
 export function QuestionsPage() {
-  const { state, dependencyGraph, effectiveMessagePreview, dispatch, showToast } = useProject();
+  const { state, dependencyGraph, orderedQuestions, effectiveMessagePreview, dispatch, showToast } = useProject();
 
   const [showAll, setShowAll] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [customText, setCustomText] = useState('');
   const [customPriority, setCustomPriority] = useState<QuestionPriority>('medium');
-
-  const orderedQuestions = useMemo(() => {
-    if (state.questionSortMode === 'impact') {
-      return sortQuestionsByImpact(state.questions, dependencyGraph.questionImpacts);
-    }
-    return state.questions;
-  }, [state.questions, state.questionSortMode, dependencyGraph.questionImpacts]);
 
   if (!state.hasActiveAnalysis) {
     return (
@@ -75,6 +67,13 @@ export function QuestionsPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              to="/replies"
+              className="min-h-[40px] px-3.5 rounded-[10px] text-xs sm:text-sm font-medium border border-[#2E5D2C]/30 dark:border-[#8FCF6A]/40 bg-[#EBF6E2] dark:bg-[#1B3B1A] text-[#2E5D2C] dark:text-[#C7E9A5] inline-flex items-center gap-1.5 hover:bg-[#DCEFD0] dark:hover:bg-[#234A22] transition-colors"
+            >
+              <MessageSquareReply className="w-4 h-4" />
+              Paste Client Reply
+            </Link>
             <button
               type="button"
               onClick={() => dispatch({ type: 'TOGGLE_ALL_QUESTIONS', included: !allSelected })}
@@ -176,7 +175,14 @@ export function QuestionsPage() {
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => dispatch({ type: 'MOVE_QUESTION', id: q.id, direction: 'up' })}
+                        onClick={() =>
+                          dispatch({
+                            type: 'MOVE_QUESTION',
+                            id: q.id,
+                            direction: 'up',
+                            baseOrderIds: orderedQuestions.map((item) => item.id),
+                          })
+                        }
                         disabled={idx === 0}
                         aria-label="Move question up"
                         className="p-1.5 rounded-lg text-[#556E52] hover:bg-[#F3FBE6] dark:text-[#C7E9A5] dark:hover:bg-[#1B3B1A] disabled:opacity-30"
@@ -185,8 +191,15 @@ export function QuestionsPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => dispatch({ type: 'MOVE_QUESTION', id: q.id, direction: 'down' })}
-                        disabled={idx === state.questions.length - 1}
+                        onClick={() =>
+                          dispatch({
+                            type: 'MOVE_QUESTION',
+                            id: q.id,
+                            direction: 'down',
+                            baseOrderIds: orderedQuestions.map((item) => item.id),
+                          })
+                        }
+                        disabled={idx === orderedQuestions.length - 1}
                         aria-label="Move question down"
                         className="p-1.5 rounded-lg text-[#556E52] hover:bg-[#F3FBE6] dark:text-[#C7E9A5] dark:hover:bg-[#1B3B1A] disabled:opacity-30"
                       >

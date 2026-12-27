@@ -14,11 +14,15 @@ export type ExportFormat = 'pdf' | 'markdown' | 'text';
 
 export interface EvidenceSpan {
   quote: string;
-  /** Start-inclusive UTF-16 offset into immutable originalMessage */
+  /** Start-inclusive UTF-16 offset into immutable source document */
   start: number;
-  /** End-exclusive UTF-16 offset into immutable originalMessage */
+  /** End-exclusive UTF-16 offset into immutable source document */
   end: number;
   label?: string;
+  /** Source document boundary: defaults to 'original' for backwards compatibility */
+  sourceType?: 'original' | 'reply' | 'manual';
+  /** Reply ID when sourceType === 'reply' */
+  sourceId?: string;
 }
 
 export interface Finding {
@@ -161,6 +165,9 @@ export interface ProjectSnapshot {
   briefSections: BriefSection[];
   messagePreviewCustom: string | null;
   messagePreviewEdited: boolean;
+  /** Phase 2 reply records and proposal review state restored on Undo/Redo */
+  clientReplies?: ClientReplyRecord[];
+  replyProposals?: ReplyProposal[];
 }
 
 export interface ExamplePreset {
@@ -301,11 +308,179 @@ export interface DependencyGraph {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Reserved Architecture Hooks for Round 3 Phases 2 & 3 (NOT IMPLEMENTED)    */
-/*  No UI or user-facing flows exist for these types in Phase 1.              */
+/*  HaroFree V3 — Phase 2: Client Response Validation                         */
 /* -------------------------------------------------------------------------- */
 
-/** Reserved for Phase 2: Client Response Validation */
+export type ReplyClassification =
+  | 'answered'
+  | 'partially_answered'
+  | 'unanswered'
+  | 'conflicting'
+  | 'unclear';
+
+export type ProposalReviewStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'kept_unresolved';
+
+export type ReplyAnalysisMode = 'local' | 'ai';
+
+export interface ReplyEvidenceSpan {
+  quote: string;
+  /** Start-inclusive UTF-16 offset into ClientReplyRecord.analysedText */
+  start: number;
+  /** End-exclusive UTF-16 offset into ClientReplyRecord.analysedText */
+  end: number;
+  label?: string;
+  sourceType: 'reply';
+  sourceId: string;
+}
+
+export interface ReplyProposal {
+  id: string;
+  replyId: string;
+  projectId: string;
+  /** Linked open clarification question (if matched) */
+  questionId?: string;
+  questionText?: string;
+  /** Linked existing finding (if updating/clarifying an existing item) */
+  targetFindingId?: string;
+  targetTitle: string;
+  targetCategory: string;
+  targetKind: Finding['kind'];
+  /** Proposed owner for responsibility findings */
+  proposedOwner?: TaskOwner;
+  /** Snapshot of the finding's value at analysis time for staleness detection */
+  previousValueSnapshot?: string;
+  previousStatusSnapshot?: FindingStatus;
+  previousScopeSnapshot?: FindingScope;
+  /** Exact verbatim quote(s) strictly verified against the reply's analysedText */
+  replyEvidence: ReplyEvidenceSpan[];
+  /** Proposed new value (editable inline by user before approval) */
+  proposedValue: string;
+  /** Original proposed value emitted before user inline edits */
+  originalProposedValue: string;
+  proposedStatus: FindingStatus;
+  proposedScope: FindingScope;
+  classification: ReplyClassification;
+  reviewStatus: ProposalReviewStatus;
+  reason: string;
+  /** Explicit warning when contradicting a confirmed finding or existing requirement */
+  isConflict: boolean;
+  /** Flagged when reply introduces brand-new unrelated work not in original scope */
+  isPotentialNewScope: boolean;
+  /** Flagged when reply contains conditional/hedged terms (e.g. "if needed") */
+  isConditional?: boolean;
+  /** Remaining unanswered sub-part for partially_answered proposals */
+  remainingUnresolvedNote?: string;
+  /** IDs of confirmed tasks affected by approving this proposal */
+  affectedDeliverableIds: string[];
+  /** IDs of dependency decision nodes resolvable by this proposal */
+  resolvableDependencyIds: string[];
+  /** Computed dynamically or stamped if the underlying finding changed since creation */
+  isStale?: boolean;
+  /** Tracks whether a human edited the proposedValue before applying */
+  userEditedValue?: boolean;
+  /** Timestamp when proposal was approved/rejected */
+  reviewedAtIso?: string;
+  /** Explicit user resolution strategy when applying a conflicting proposal */
+  conflictResolutionMode?: 'replace_confirmed' | 'keep_unresolved';
+}
+
+export interface ClientReplyRecord {
+  id: string;
+  projectId: string;
+  sequenceNumber: number;
+  receivedAtIso: string;
+  /** Original raw text pasted by the user (preserved unmodified) */
+  rawText: string;
+  /** Exact text sent for analysis (identical to rawText for local, redacted when masked for Gemini) */
+  analysedText: string;
+  redactedRemote: boolean;
+  analysisMode: ReplyAnalysisMode;
+  model?: string | null;
+  /** Deterministic normalized content hash used for duplicate reply detection */
+  contentHash: string;
+  summaryNote?: string;
+  /** Verification counters when analysed through hybrid Gemini + local engine */
+  verificationSummary?: {
+    geminiCount: number;
+    verifiedCount: number;
+    droppedQuoteCount: number;
+    mergedLocalCount: number;
+  };
+}
+
+export interface AnalyzeReplyQuestionContext {
+  id: string;
+  text: string;
+  relatedFindingId?: string;
+  relatedLabel: string;
+  priority: QuestionPriority;
+  included: boolean;
+}
+
+export interface AnalyzeReplyFindingContext {
+  id: string;
+  title: string;
+  category: string;
+  value: string;
+  status: FindingStatus;
+  scope: FindingScope;
+  kind: Finding['kind'];
+  owner?: TaskOwner;
+  conflictGroup?: string;
+}
+
+export interface AnalyzeReplyRequest {
+  replyText: string;
+  domain: ProjectDomain;
+  questions: AnalyzeReplyQuestionContext[];
+  findings: AnalyzeReplyFindingContext[];
+}
+
+export interface AnalyzeReplyResponse {
+  mode: 'ai';
+  model: string;
+  proposals: Array<{
+    id: string;
+    questionId?: string;
+    questionText?: string;
+    targetFindingId?: string;
+    targetTitle: string;
+    targetCategory: string;
+    targetKind: Finding['kind'];
+    proposedOwner?: TaskOwner;
+    previousValueSnapshot?: string;
+    previousStatusSnapshot?: FindingStatus;
+    previousScopeSnapshot?: FindingScope;
+    replyEvidence: Array<{ quote: string; start: number; end: number; label?: string }>;
+    proposedValue: string;
+    proposedStatus: FindingStatus;
+    proposedScope: FindingScope;
+    classification: ReplyClassification;
+    reason: string;
+    isConflict: boolean;
+    isPotentialNewScope: boolean;
+    isConditional?: boolean;
+    remainingUnresolvedNote?: string;
+  }>;
+  summaryNote?: string;
+  verificationSummary?: {
+    geminiCount: number;
+    verifiedCount: number;
+    droppedQuoteCount: number;
+    mergedLocalCount: number;
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Reserved Architecture Hooks for Round 3 Phase 3 (NOT IMPLEMENTED)         */
+/*  No UI or user-facing flows exist for Phase 3 in Phase 2.                  */
+/* -------------------------------------------------------------------------- */
+
+/** Reserved for Phase 2 compatibility / legacy reference */
 export interface ClientResponseCandidate {
   id: string;
   questionId?: string;
@@ -324,4 +499,18 @@ export interface ApprovedScopeSnapshot {
   tasks: TaskItem[];
   domain: ProjectDomain;
 }
+
+/** Reserved for Phase 3: Candidate change derived from an approved reply proposal */
+export interface ScopeChangeCandidate {
+  id: string;
+  projectId: string;
+  replyId: string;
+  proposalId: string;
+  targetFindingId?: string;
+  previousValue?: string;
+  approvedValue: string;
+  approvedAtIso: string;
+  changeType: 'clarification' | 'modification' | 'exclusion' | 'potential_new_scope';
+}
+
 

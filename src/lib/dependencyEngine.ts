@@ -1339,6 +1339,22 @@ export function sortQuestionsByImpact(
 }
 
 /**
+ * Shared derived question ordering selector used consistently by the Questions
+ * UI, auto-generated client message preview, copy actions, and exported briefs.
+ * Never mutates the input array; preserves manual order in 'manual' mode.
+ */
+export function selectOrderedQuestions(
+  questions: ClarificationQuestion[],
+  sortMode: 'manual' | 'impact',
+  questionImpacts: Record<string, QuestionImpactSummary>
+): ClarificationQuestion[] {
+  if (sortMode === 'impact') {
+    return sortQuestionsByImpact(questions, questionImpacts);
+  }
+  return [...questions];
+}
+
+/**
  * Utility helper to filter decisions cleanly for testing and UI views.
  */
 export function getBlockingDecisionsForFinding(

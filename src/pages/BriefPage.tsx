@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Copy,
   Download,
+  MessageSquareReply,
   Network,
   Plus,
   Printer,
@@ -148,6 +149,13 @@ export function BriefPage() {
               </button>
             </div>
 
+            <Link
+              to="/replies"
+              className="min-h-[38px] px-3 rounded-[10px] text-xs sm:text-sm font-medium border border-[#2E5D2C]/30 dark:border-[#8FCF6A]/40 bg-[#EBF6E2] dark:bg-[#1B3B1A] text-[#2E5D2C] dark:text-[#C7E9A5] hover:bg-[#DCEFD0] dark:hover:bg-[#234A22] inline-flex items-center gap-1.5"
+            >
+              <MessageSquareReply className="w-3.5 h-3.5" />
+              Client replies
+            </Link>
             <button
               type="button"
               onClick={() => setConfirmRestoreOpen(true)}

@@ -1,5 +1,11 @@
-import type { AnalysisResult, Finding } from '../types/harofree';
-import { AnalyzeRequestSchema, AnalyzeResponseSchema, verifyEvidenceSpans } from './schema';
+import type { AnalysisResult, AnalyzeReplyRequest, AnalyzeReplyResponse, Finding } from '../types/harofree';
+import {
+  AnalyzeReplyRequestSchema,
+  AnalyzeReplyResponseSchema,
+  AnalyzeRequestSchema,
+  AnalyzeResponseSchema,
+  verifyEvidenceSpans,
+} from './schema';
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
 
@@ -15,6 +21,10 @@ export function getRemoteApiBaseUrl(): string {
 
 export function getRemoteAnalyzeEndpoint(): string {
   return `${API_BASE_URL}/api/v1/analyze`;
+}
+
+export function getRemoteAnalyzeReplyEndpoint(): string {
+  return `${API_BASE_URL}/api/v1/analyze-reply`;
 }
 
 export interface BackendHealthStatus {
@@ -238,3 +248,153 @@ export async function analyzeRemote(
   inflightClientRequests.set(dedupKey, promise);
   return promise;
 }
+
+const inflightReplyClientRequests = new Map<string, Promise<AnalyzeReplyResponse>>();
+
+/**
+ * Calls the same-origin Express backend (POST /api/v1/analyze-reply) for
+ * hybrid Gemini + local client reply validation.
+ * Validates response with Zod and strictly verifies every quote against
+ * `payload.replyText` (never against originalMessage).
+ */
+export async function analyzeReplyRemote(
+  payload: AnalyzeReplyRequest,
+  signal?: AbortSignal,
+  timeoutMs = 40000
+): Promise<AnalyzeReplyResponse> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new RemoteAnalysisError(
+      'offline',
+      'You appear to be offline. Your reply is preserved—you can continue with Local Reply Analysis.'
+    );
+  }
+
+  const parsedReq = AnalyzeReplyRequestSchema.safeParse(payload);
+  if (!parsedReq.success) {
+    throw new RemoteAnalysisError(
+      'invalid_response',
+      parsedReq.error.issues[0]?.message ?? 'Invalid reply input.'
+    );
+  }
+
+  const dedupKey = `${parsedReq.data.replyText.length}:${parsedReq.data.domain}:${parsedReq.data.replyText}`;
+  const existing = inflightReplyClientRequests.get(dedupKey);
+  if (existing && !signal) {
+    return existing;
+  }
+
+  const execute = async (): Promise<AnalyzeReplyResponse> => {
+    const controller = new AbortController();
+    const onExternalAbort = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) {
+        throw new RemoteAnalysisError('aborted', 'Reply validation cancelled.');
+      }
+      signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+
+    const timer = window.setTimeout(() => controller.abort('timeout'), timeoutMs);
+
+    try {
+      const res = await fetch(getRemoteAnalyzeReplyEndpoint(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(parsedReq.data),
+        signal: controller.signal,
+      });
+
+      if (!res.ok) {
+        let parsedErr: { error?: string; message?: string } | null = null;
+        try {
+          parsedErr = ErrorPayloadSchema.parse(await res.json());
+        } catch {
+          parsedErr = null;
+        }
+        const safeMsg = parsedErr?.message;
+
+        if (res.status === 429) {
+          throw new RemoteAnalysisError(
+            'rate_limit',
+            safeMsg ?? 'Gemini AI quota or rate limit reached. Your reply is preserved—please retry or use Local Reply Analysis.'
+          );
+        }
+        if (res.status === 503 || parsedErr?.error === 'missing_key') {
+          throw new RemoteAnalysisError(
+            'missing_key',
+            safeMsg ?? 'Gemini AI credentials are not configured on the server. You can continue with Local Reply Analysis.'
+          );
+        }
+        if (res.status === 504) {
+          throw new RemoteAnalysisError(
+            'timeout',
+            safeMsg ?? 'Gemini AI took too long to respond. Your reply is preserved—please retry or use Local Reply Analysis.'
+          );
+        }
+        if (parsedErr?.error === 'invalid_response') {
+          throw new RemoteAnalysisError(
+            'invalid_response',
+            safeMsg ?? 'Gemini AI returned an unexpected reply schema. You can continue with Local Reply Analysis.'
+          );
+        }
+        throw new RemoteAnalysisError(
+          'server_error',
+          safeMsg ?? `The reply validation service responded with status ${res.status}. You can continue with Local Reply Analysis.`
+        );
+      }
+
+      const json: unknown = await res.json();
+      const parsedRes = AnalyzeReplyResponseSchema.safeParse(json);
+      if (!parsedRes.success) {
+        throw new RemoteAnalysisError(
+          'invalid_response',
+          'The reply validation service returned an unexpected schema. Your reply is preserved—you can continue with Local Reply Analysis.'
+        );
+      }
+
+      // Strictly verify every returned span against THIS reply's exact text
+      const verifiedProposals = parsedRes.data.proposals
+        .map((p) => {
+          const validSpans = verifyEvidenceSpans(parsedReq.data.replyText, p.replyEvidence);
+          return {
+            ...p,
+            replyEvidence: validSpans,
+          };
+        })
+        .filter((p) => p.replyEvidence.length > 0);
+
+      return {
+        ...parsedRes.data,
+        proposals: verifiedProposals,
+      };
+    } catch (err) {
+      if (err instanceof RemoteAnalysisError) throw err;
+      if (controller.signal.aborted) {
+        if (signal?.aborted) {
+          throw new RemoteAnalysisError('aborted', 'Reply validation cancelled.');
+        }
+        throw new RemoteAnalysisError(
+          'timeout',
+          'Reply validation timed out. Your reply is preserved—please retry or switch to Local Reply Analysis.'
+        );
+      }
+      throw new RemoteAnalysisError(
+        'server_error',
+        'Unable to reach the reply validation service. Your reply is preserved—you can continue with Local Reply Analysis.'
+      );
+    } finally {
+      window.clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onExternalAbort);
+    }
+  };
+
+  if (signal) {
+    return execute();
+  }
+
+  const promise = execute().finally(() => {
+    inflightReplyClientRequests.delete(dedupKey);
+  });
+  inflightReplyClientRequests.set(dedupKey, promise);
+  return promise;
+}
+
