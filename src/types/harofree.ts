@@ -169,3 +169,159 @@ export interface ExamplePreset {
   text: string;
   description: string;
 }
+
+/* -------------------------------------------------------------------------- */
+/*  HaroFree V3 — Phase 1: Decision Dependency Mapping                        */
+/* -------------------------------------------------------------------------- */
+
+export type DependencyResolutionState = 'unresolved' | 'resolved' | 'excluded';
+
+export type DependencyImpactLevel = 'high' | 'medium' | 'low';
+
+export type DependencyWorkKind = 'confirmed_task' | 'potential_work' | 'contextual_decision';
+
+export type QuestionSortMode = 'manual' | 'impact';
+
+export interface DependencyEdge {
+  /** Deterministic unique ID: dep-<sourceId>-<targetId>-<ruleKey> */
+  id: string;
+  /** Source finding ID (or conflict group ID prefixed with conflict:) */
+  sourceId: string;
+  /** Human-readable title of the source decision or conflict */
+  sourceTitle: string;
+  /** Optional conflict group ID when derived from a contradiction */
+  conflictGroupId?: string;
+  /** Finding IDs participating in the source decision */
+  sourceFindingIds: string[];
+  /** Target confirmed task ID or synthetic potential-work ID */
+  targetId: string;
+  /** Human-readable label for the affected work item */
+  targetTitle: string;
+  /** Strictly separates confirmed tasks from potential work and contextual notes */
+  targetKind: DependencyWorkKind;
+  /** Short deterministic rule identifier (e.g. 'page-count', 'payment-scope') */
+  ruleKey: string;
+  /** Concise explanation of why the decision affects the target work */
+  reason: string;
+  /** Always labelled clearly as system guidance rather than client requirement */
+  label: 'System-generated dependency guidance';
+  resolutionState: DependencyResolutionState;
+  impactLevel: DependencyImpactLevel;
+  /** Exact quotes lifted strictly from source findings; empty when missing */
+  evidenceQuotes: string[];
+}
+
+export interface DependencyDecisionNode {
+  id: string;
+  title: string;
+  kind: 'conflict' | 'unclear' | 'missing' | 'future' | 'resolved' | 'excluded' | 'confirmed_context';
+  conflictGroupId?: string;
+  findingIds: string[];
+  status: FindingStatus;
+  scope: FindingScope;
+  resolutionState: DependencyResolutionState;
+  impactLevel: DependencyImpactLevel;
+  impactScore: number;
+  impactReasons: string[];
+  explanation: string;
+  evidenceQuotes: string[];
+  /** IDs of confirmed tasks actively blocked by this decision */
+  blockedTaskIds: string[];
+  /** IDs of potential work items awaiting confirmation */
+  potentialWorkIds: string[];
+  /** Whether a contextual scheduling/urgency note applies */
+  isContextualOnly: boolean;
+  /** ID of linked clarification question if present */
+  relatedQuestionId?: string;
+  /** Always labelled as system guidance */
+  guidanceLabel: 'System-generated dependency guidance';
+}
+
+export interface PotentialWorkItem {
+  id: string;
+  title: string;
+  reason: string;
+  category: 'payment' | 'pages' | 'deployment' | 'design' | 'auth' | 'acceptance' | 'feature' | 'scope';
+  sourceFindingIds: string[];
+  evidenceQuotes: string[];
+  statusLabel: string;
+}
+
+export interface TaskDependencyStatus {
+  taskId: string;
+  taskTitle: string;
+  owner: TaskOwner;
+  completed: boolean;
+  state: 'ready' | 'blocked';
+  blockerIds: string[];
+  blockerTitles: string[];
+  blockerEdges: DependencyEdge[];
+  /** True when task has no active unresolved blockers (either never blocked or resolved) */
+  allBlockersResolved: boolean;
+  evidenceQuote?: string;
+  sourceFindingId?: string;
+}
+
+export interface QuestionImpactSummary {
+  questionId: string;
+  relatedFindingId?: string;
+  impactLevel: DependencyImpactLevel;
+  impactScore: number;
+  blockedConfirmedCount: number;
+  potentialWorkCount: number;
+  isConflict: boolean;
+  hasUrgencyConstraint: boolean;
+  reasons: string[];
+  summaryLabel: string;
+}
+
+export interface DependencyGraphSummary {
+  readyTasksCount: number;
+  blockedTasksCount: number;
+  unresolvedDecisionsCount: number;
+  resolvedDecisionsCount: number;
+  excludedItemsCount: number;
+  potentialWorkCount: number;
+  activeConflictsCount: number;
+  hasUrgencyConstraint: boolean;
+  hasCycleDetected: boolean;
+}
+
+export interface DependencyGraph {
+  domain: ProjectDomain;
+  edges: DependencyEdge[];
+  decisions: DependencyDecisionNode[];
+  taskStatuses: Record<string, TaskDependencyStatus>;
+  blockedTasks: TaskDependencyStatus[];
+  readyTasks: TaskDependencyStatus[];
+  potentialWork: PotentialWorkItem[];
+  contextualDecisions: DependencyDecisionNode[];
+  questionImpacts: Record<string, QuestionImpactSummary>;
+  summary: DependencyGraphSummary;
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Reserved Architecture Hooks for Round 3 Phases 2 & 3 (NOT IMPLEMENTED)    */
+/*  No UI or user-facing flows exist for these types in Phase 1.              */
+/* -------------------------------------------------------------------------- */
+
+/** Reserved for Phase 2: Client Response Validation */
+export interface ClientResponseCandidate {
+  id: string;
+  questionId?: string;
+  relatedFindingIds: string[];
+  rawResponseText: string;
+  validationStatus: 'pending' | 'complete' | 'ambiguous' | 'conflicting' | 'unanswered';
+  receivedAtIso: string;
+}
+
+/** Reserved for Phase 3: Approved Scope Change Comparison */
+export interface ApprovedScopeSnapshot {
+  id: string;
+  label: string;
+  approvedAtIso: string;
+  findings: Finding[];
+  tasks: TaskItem[];
+  domain: ProjectDomain;
+}
+

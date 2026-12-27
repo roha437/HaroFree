@@ -15,6 +15,7 @@ import { ChecklistPage } from './pages/ChecklistPage';
 import { QuestionsPage } from './pages/QuestionsPage';
 import { ExportPage } from './pages/ExportPage';
 import { PrivacySettingsPage } from './pages/PrivacySettingsPage';
+import { DependenciesPage } from './pages/DependenciesPage';
 
 function AutoStartGuard() {
   const navigate = useNavigate();
@@ -37,6 +38,7 @@ export default function App() {
             <Route path="/" element={<LandingPage />} />
             <Route path="/workspace" element={<WorkspacePage />} />
             <Route path="/review" element={<ReviewPage />} />
+            <Route path="/dependencies" element={<DependenciesPage />} />
             <Route path="/evidence" element={<EvidencePage />} />
             <Route path="/brief" element={<BriefPage />} />
             <Route path="/checklist" element={<ChecklistPage />} />

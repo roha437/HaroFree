@@ -10,6 +10,7 @@ import {
   MessageSquareMore,
   Moon,
   MoreHorizontal,
+  Network,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -33,6 +34,7 @@ interface AppShellProps {
 const NAV_ITEMS = [
   { to: '/workspace', label: 'Workspace', short: 'Workspace', icon: FileInput },
   { to: '/review', label: 'Requirements', short: 'Review', icon: LayoutList },
+  { to: '/dependencies', label: 'Dependencies', short: 'Dependencies', icon: Network },
   { to: '/brief', label: 'Project Brief', short: 'Brief', icon: FileText },
   { to: '/checklist', label: 'Deliverables', short: 'Checklist', icon: CheckSquare },
   { to: '/questions', label: 'Client Questions', short: 'Questions', icon: MessageSquareMore },
@@ -270,7 +272,7 @@ export function AppShell({ children, pageTitle }: AppShellProps) {
             aria-expanded={moreOpen}
             aria-label="More navigation options"
             className={`flex flex-col items-center justify-center gap-1 min-h-[44px] text-[11px] font-medium transition-colors ${
-              ['/checklist', '/evidence', '/export', '/privacy'].includes(location.pathname)
+              ['/dependencies', '/checklist', '/evidence', '/export', '/privacy'].includes(location.pathname)
                 ? 'text-[#2E5D2C] dark:text-[#8FCF6A]'
                 : 'text-[#556E52] dark:text-[#C7E9A5]/70'
             }`}
@@ -306,6 +308,7 @@ export function AppShell({ children, pageTitle }: AppShellProps) {
             </div>
             <div className="space-y-1">
               {[
+                { to: '/dependencies', label: 'Decision Dependencies', icon: Network },
                 { to: '/checklist', label: 'Deliverables Checklist', icon: CheckSquare },
                 { to: '/evidence', label: 'Evidence & Conflicts', icon: SearchCheck },
                 { to: '/export', label: 'Export & Preview', icon: Download },

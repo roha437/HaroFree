@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, Check, Copy, Download, Pencil, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, Check, CheckCircle2, Copy, Download, Network, Pencil, Plus, Trash2 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { EmptyProjectPrompt } from '../components/EmptyProjectPrompt';
 import { Modal } from '../components/ConfirmModal';
@@ -8,10 +8,10 @@ import { useProject } from '../state/projectStore';
 import { copyToClipboard } from '../lib/clipboard';
 import type { TaskItem, TaskOwner } from '../types/harofree';
 
-type TaskFilter = 'all' | 'pending' | 'completed' | 'Client' | 'Developer';
+type TaskFilter = 'all' | 'ready' | 'blocked' | 'pending' | 'completed' | 'Client' | 'Developer';
 
 export function ChecklistPage() {
-  const { state, metrics, taskMetrics, dispatch, showToast } = useProject();
+  const { state, metrics, taskMetrics, dependencyGraph, dispatch, showToast } = useProject();
   const navigate = useNavigate();
 
   const [filter, setFilter] = useState<TaskFilter>('all');
@@ -29,6 +29,10 @@ export function ChecklistPage() {
 
   const filteredTasks = useMemo(() => {
     switch (filter) {
+      case 'ready':
+        return state.tasks.filter((t) => dependencyGraph.taskStatuses[t.id]?.state !== 'blocked');
+      case 'blocked':
+        return state.tasks.filter((t) => dependencyGraph.taskStatuses[t.id]?.state === 'blocked');
       case 'pending':
         return state.tasks.filter((t) => !t.completed);
       case 'completed':
@@ -40,7 +44,7 @@ export function ChecklistPage() {
       default:
         return state.tasks;
     }
-  }, [state.tasks, filter]);
+  }, [state.tasks, filter, dependencyGraph.taskStatuses]);
 
   if (!state.hasActiveAnalysis) {
     return (
@@ -149,6 +153,8 @@ export function ChecklistPage() {
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
             {[
               { key: 'all' as TaskFilter, label: `All (${state.tasks.length})` },
+              { key: 'ready' as TaskFilter, label: `Ready (${dependencyGraph.summary.readyTasksCount})` },
+              { key: 'blocked' as TaskFilter, label: `Blocked (${dependencyGraph.summary.blockedTasksCount})` },
               { key: 'pending' as TaskFilter, label: `Pending (${taskMetrics.pending})` },
               { key: 'completed' as TaskFilter, label: `Completed (${taskMetrics.completed})` },
               { key: 'Client' as TaskFilter, label: `Client (${state.tasks.filter((t) => t.owner === 'Client').length})` },
@@ -213,9 +219,36 @@ export function ChecklistPage() {
                     >
                       {task.completed && <Check className="w-3.5 h-3.5" />}
                     </button>
-                    <span className={`text-sm font-medium ${task.completed ? 'line-through text-[#556E52] dark:text-[#C7E9A5]/60' : ''}`}>
-                      {task.title}
-                    </span>
+                    <div className="min-w-0 space-y-1">
+                      <span className={`text-sm font-medium block ${task.completed ? 'line-through text-[#556E52] dark:text-[#C7E9A5]/60' : ''}`}>
+                        {task.title}
+                      </span>
+                      {(() => {
+                        const dep = dependencyGraph.taskStatuses[task.id];
+                        if (!dep) return null;
+                        if (dep.state === 'blocked') {
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                dispatch({ type: 'SET_FOCUSED_DEPENDENCY', id: task.id });
+                                navigate('/dependencies');
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#FDECEC] text-[#B91C1C] dark:bg-[#3B1414] dark:text-[#FCA5A5] border border-[#F9C6C6] dark:border-[#632424] hover:brightness-97"
+                            >
+                              <Network className="w-3 h-3" />
+                              Blocked ({dep.blockerIds.length}) — View blockers
+                            </button>
+                          );
+                        }
+                        return (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#EBF6E2] text-[#2E5D2C] dark:bg-[#173317] dark:text-[#B7E89A] border border-[#C7E9A5]/70 dark:border-[#2C4D2A]">
+                            <CheckCircle2 className="w-3 h-3" />
+                            Ready
+                          </span>
+                        );
+                      })()}
+                    </div>
                   </div>
 
                   <div className="md:col-span-2 pl-9 md:pl-0">

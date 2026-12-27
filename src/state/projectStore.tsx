@@ -6,6 +6,7 @@ import type {
   ClarificationQuestion,
   CompletenessMetrics,
   ConflictGroup,
+  DependencyGraph,
   ExportSectionKey,
   Finding,
   FindingScope,
@@ -13,6 +14,7 @@ import type {
   PrivacyOptions,
   ProjectDomain,
   ProjectSnapshot,
+  QuestionSortMode,
   TaskItem,
   TaskMetrics,
   TaskOwner,
@@ -28,6 +30,7 @@ import {
   deriveQuestions,
   deriveTasks,
 } from '../lib/analyzer';
+import { buildDependencyGraph } from '../lib/dependencyEngine';
 import {
   analyzeRemote,
   fetchBackendHealth,
@@ -74,6 +77,10 @@ export interface ProjectState {
   hasUnsavedChanges: boolean;
   /** Focus state for clicking View source / Review */
   focusedFindingId: string | null;
+  /** Focus state for deep-linking into Dependencies page */
+  focusedDependencyId: string | null;
+  /** Explicit ordering mode for client clarification questions */
+  questionSortMode: QuestionSortMode;
   toast: ToastNotice | null;
   /** Modal fallback for clipboard denial */
   clipboardFallbackText: string | null;
@@ -129,6 +136,8 @@ const INITIAL_STATE: ProjectState = {
   hasActiveAnalysis: false,
   hasUnsavedChanges: false,
   focusedFindingId: null,
+  focusedDependencyId: null,
+  questionSortMode: 'manual',
   toast: null,
   clipboardFallbackText: null,
   clipboardFallbackTitle: null,
@@ -193,12 +202,15 @@ type Action =
   | { type: 'RESET_PROJECT' }
   | { type: 'SET_PROJECT_TITLE'; title: string }
   | { type: 'SET_FOCUSED_FINDING'; id: string | null }
+  | { type: 'SET_FOCUSED_DEPENDENCY'; id: string | null }
+  | { type: 'SET_QUESTION_SORT_MODE'; mode: QuestionSortMode }
   | {
       type: 'UPDATE_FINDING';
       id: string;
       patch: Partial<Pick<Finding, 'value' | 'status' | 'scope' | 'flaggedForReview' | 'owner' | 'conflictResolved'>>;
     }
   | { type: 'RESOLVE_CONFLICT_GROUP'; groupId: string; mode: 'keep_unresolved' | 'resolve_manual'; chosenFindingId?: string; manualValue?: string }
+  | { type: 'REOPEN_CONFLICT_GROUP'; groupId: string }
   | { type: 'ADD_FINDING_TO_QUESTIONS'; findingId: string }
   | { type: 'TOGGLE_TASK'; id: string }
   | { type: 'ADD_TASK'; title: string; owner: TaskOwner }
@@ -301,6 +313,8 @@ function reducer(state: ProjectState, action: Action): ProjectState {
         hasActiveAnalysis: true,
         hasUnsavedChanges: false,
         focusedFindingId: null,
+        focusedDependencyId: null,
+        questionSortMode: 'manual',
         usedRedactedRemoteText: Boolean(action.redactedRemote),
         analysisModel: action.result.mode === 'ai' ? action.result.model ?? null : null,
         verificationSummary: action.result.mode === 'ai' ? action.result.verificationSummary ?? null : null,
@@ -328,9 +342,17 @@ function reducer(state: ProjectState, action: Action): ProjectState {
     }
     case 'SET_FOCUSED_FINDING':
       return { ...state, focusedFindingId: action.id };
+    case 'SET_FOCUSED_DEPENDENCY':
+      return { ...state, focusedDependencyId: action.id };
+    case 'SET_QUESTION_SORT_MODE':
+      return { ...state, questionSortMode: action.mode };
     case 'UPDATE_FINDING': {
       const target = state.findings.find((f) => f.id === action.id);
       if (!target) return state;
+      const isNoOp = (Object.keys(action.patch) as Array<keyof typeof action.patch>).every(
+        (key) => target[key] === action.patch[key]
+      );
+      if (isNoOp) return state;
       const nextFindings = state.findings.map((f) => {
         if (f.id !== action.id) return f;
         return {
@@ -352,6 +374,26 @@ function reducer(state: ProjectState, action: Action): ProjectState {
       const groupFindings = state.findings.filter((f) => f.conflictGroup === action.groupId);
       if (groupFindings.length === 0) return state;
 
+      // Idempotency guard: avoid duplicate history pushes or redundant updates on repeated clicks
+      if (action.mode === 'keep_unresolved') {
+        const alreadyUnresolved = groupFindings.every((f) => f.conflictResolved === false && f.flaggedForReview === true);
+        if (alreadyUnresolved) return state;
+      } else if (action.chosenFindingId) {
+        const nextVal = action.manualValue?.trim();
+        const alreadyResolvedIdentically = groupFindings.every((f) => {
+          if (f.id === action.chosenFindingId) {
+            return (
+              f.status === 'confirmed' &&
+              f.scope === 'included' &&
+              f.conflictResolved === true &&
+              (!nextVal || f.value === nextVal)
+            );
+          }
+          return f.status === 'confirmed' && f.scope === 'excluded' && f.conflictResolved === true;
+        });
+        if (alreadyResolvedIdentically) return state;
+      }
+
       let nextFindings = state.findings;
       if (action.mode === 'keep_unresolved') {
         nextFindings = state.findings.map((f) =>
@@ -366,7 +408,7 @@ function reducer(state: ProjectState, action: Action): ProjectState {
               status: 'confirmed' as FindingStatus,
               scope: 'included' as FindingScope,
               conflictResolved: true,
-              value: action.manualValue?.trim() || f.value,
+              value: action.manualValue?.trim() || f.value.replace(/\s*\([^)]*conflicts? with[^)]*\)/gi, '').trim(),
               originalValue: f.originalValue ?? f.value,
               userProvided: true,
             };
@@ -395,6 +437,37 @@ function reducer(state: ProjectState, action: Action): ProjectState {
           tone: 'success',
           message: action.mode === 'keep_unresolved' ? 'Conflict kept unresolved for review' : 'Conflict resolved manually',
         },
+      };
+    }
+    case 'REOPEN_CONFLICT_GROUP': {
+      const groupFindings = state.findings.filter((f) => f.conflictGroup === action.groupId);
+      if (groupFindings.length === 0) return state;
+      const alreadyOpen = groupFindings.every(
+        (f) => !f.conflictResolved && f.status === 'unclear' && f.scope === 'included'
+      );
+      if (alreadyOpen) return state;
+      const nextFindings = state.findings.map((f) =>
+        f.conflictGroup === action.groupId
+          ? {
+              ...f,
+              status: 'unclear' as FindingStatus,
+              scope: 'included' as FindingScope,
+              conflictResolved: false,
+              flaggedForReview: true,
+              value: f.originalValue ?? f.value,
+            }
+          : f
+      );
+      const cascaded = cascadeFromFindings(
+        state,
+        nextFindings,
+        groupFindings.map((f) => f.id)
+      );
+      return {
+        ...state,
+        ...pushHistory(state),
+        ...cascaded,
+        toast: { id: `${Date.now()}`, tone: 'info', message: 'Conflict reopened — dependencies restored' },
       };
     }
     case 'ADD_FINDING_TO_QUESTIONS': {
@@ -485,6 +558,7 @@ function reducer(state: ProjectState, action: Action): ProjectState {
       return {
         ...state,
         ...pushHistory(state),
+        questionSortMode: 'manual',
         questions: next,
       };
     }
@@ -659,6 +733,7 @@ interface ProjectContextValue {
   metrics: CompletenessMetrics;
   taskMetrics: TaskMetrics;
   conflictGroups: ConflictGroup[];
+  dependencyGraph: DependencyGraph;
   effectiveMessagePreview: string;
   remoteConfigured: boolean;
   backendHealth: BackendHealthStatus;
@@ -692,6 +767,17 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const metrics = useMemo(() => computeMetrics(state.findings), [state.findings]);
   const taskMetrics = useMemo(() => computeTaskMetrics(state.tasks), [state.tasks]);
   const conflictGroups = useMemo(() => deriveConflictGroups(state.findings), [state.findings]);
+  const dependencyGraph = useMemo(
+    () =>
+      buildDependencyGraph({
+        findings: state.findings,
+        tasks: state.tasks,
+        questions: state.questions,
+        conflictGroups,
+        domain: state.domain,
+      }),
+    [state.findings, state.tasks, state.questions, conflictGroups, state.domain]
+  );
   const effectiveMessagePreview = useMemo(() => {
     if (state.messagePreviewEdited && state.messagePreviewCustom !== null) {
       return state.messagePreviewCustom;
@@ -747,6 +833,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       metrics,
       taskMetrics,
       conflictGroups,
+      dependencyGraph,
       effectiveMessagePreview,
       remoteConfigured: isRemoteApiConfigured(),
       backendHealth,
@@ -755,7 +842,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       runRemoteAnalysis,
       showToast,
     }),
-    [state, metrics, taskMetrics, conflictGroups, effectiveMessagePreview, backendHealth, runLocalAnalysis, runRemoteAnalysis, showToast]
+    [state, metrics, taskMetrics, conflictGroups, dependencyGraph, effectiveMessagePreview, backendHealth, runLocalAnalysis, runRemoteAnalysis, showToast]
   );
 
   return <ProjectContext.Provider value={value}>{children}</ProjectContext.Provider>;

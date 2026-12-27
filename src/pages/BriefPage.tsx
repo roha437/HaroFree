@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ChevronDown,
   ChevronUp,
   Copy,
   Download,
+  Network,
   Plus,
   Printer,
   Redo2,
@@ -31,7 +32,7 @@ function mapBriefBadge(badge?: BriefSection['badge']): BadgeKind | null {
 }
 
 export function BriefPage() {
-  const { state, metrics, dispatch, showToast } = useProject();
+  const { state, metrics, dependencyGraph, dispatch, showToast } = useProject();
   const navigate = useNavigate();
 
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
@@ -183,6 +184,25 @@ export function BriefPage() {
               Export PDF
             </button>
           </div>
+        </div>
+
+        {/* Subtle dependency guidance callout (non-printed) */}
+        <div className="no-print mb-5 rounded-xl border border-[#DCE8D0] dark:border-[#2C4D2A] bg-[#F3FBE6]/70 dark:bg-[#142613] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs text-[#1B3B1A] dark:text-[#F3FBE6]">
+            <Network className="w-4 h-4 text-[#2E5D2C] dark:text-[#8FCF6A] shrink-0" />
+            <span>
+              <strong>Dependency guidance:</strong> {dependencyGraph.summary.blockedTasksCount} blocked deliverable
+              {dependencyGraph.summary.blockedTasksCount === 1 ? '' : 's'},{' '}
+              {dependencyGraph.summary.potentialWorkCount} potential item
+              {dependencyGraph.summary.potentialWorkCount === 1 ? '' : 's'} awaiting confirmation.
+            </span>
+          </div>
+          <Link
+            to="/dependencies"
+            className="text-xs font-semibold text-[#2E5D2C] dark:text-[#8FCF6A] hover:underline shrink-0"
+          >
+            Inspect dependencies
+          </Link>
         </div>
 
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">

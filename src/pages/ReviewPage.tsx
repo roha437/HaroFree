@@ -9,6 +9,7 @@ import {
   FileText,
   GitCompare,
   MessageSquareMore,
+  Network,
   Pencil,
   Plus,
   SearchCheck,
@@ -25,7 +26,7 @@ import type { Finding, FindingScope, FindingStatus } from '../types/harofree';
 type FilterTab = 'all' | 'confirmed' | 'unclear' | 'missing' | 'conflicts';
 
 export function ReviewPage() {
-  const { state, metrics, conflictGroups, dispatch, showToast } = useProject();
+  const { state, metrics, conflictGroups, dependencyGraph, dispatch, showToast } = useProject();
   const navigate = useNavigate();
 
   const [filter, setFilter] = useState<FilterTab>('all');
@@ -267,7 +268,7 @@ export function ReviewPage() {
         {unresolvedConflicts.length > 0 && (
           <Link
             to="/evidence"
-            className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-[#DDD1FA] dark:border-[#4B328A] bg-[#F1EBFF] dark:bg-[#26184A] p-4 hover:brightness-98 transition-all"
+            className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-[#DDD1FA] dark:border-[#4B328A] bg-[#F1EBFF] dark:bg-[#26184A] p-4 hover:brightness-98 transition-all"
           >
             <div className="flex items-start gap-3">
               <AlertTriangle className="w-5 h-5 text-[#6D28D9] dark:text-[#C4B5FD] shrink-0 mt-0.5" />
@@ -283,6 +284,28 @@ export function ReviewPage() {
             <ArrowRight className="w-4 h-4 text-[#6D28D9] dark:text-[#C4B5FD] shrink-0" />
           </Link>
         )}
+
+        {/* Dependency Impact Summary Link */}
+        <Link
+          to="/dependencies"
+          className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE8D0] dark:border-[#2C4D2A] bg-[#F3FBE6]/80 dark:bg-[#142613] px-4 py-3 hover:border-[#8FCF6A] dark:hover:border-[#5B8F43] transition-colors"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Network className="w-4 h-4 text-[#2E5D2C] dark:text-[#8FCF6A] shrink-0" />
+            <p className="text-xs sm:text-sm text-[#1B3B1A] dark:text-[#F3FBE6]">
+              <strong className="font-semibold">Decision impact:</strong>{' '}
+              {dependencyGraph.summary.blockedTasksCount} blocked deliverable
+              {dependencyGraph.summary.blockedTasksCount === 1 ? '' : 's'},{' '}
+              {dependencyGraph.summary.readyTasksCount} ready,{' '}
+              {dependencyGraph.summary.unresolvedDecisionsCount} open decision
+              {dependencyGraph.summary.unresolvedDecisionsCount === 1 ? '' : 's'}.
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#2E5D2C] dark:text-[#8FCF6A] shrink-0">
+            View dependency map
+            <ArrowRight className="w-3.5 h-3.5" />
+          </span>
+        </Link>
 
         {/* Mobile Analysis / Original Request Switch */}
         <div className="lg:hidden grid grid-cols-2 p-1 rounded-xl border border-[#DCE8D0] dark:border-[#2C4D2A] bg-white dark:bg-[#142613] mb-4">
@@ -431,7 +454,30 @@ export function ReviewPage() {
                           <h3 className="text-base font-semibold text-[#1B3B1A] dark:text-[#F3FBE6]">{f.title}</h3>
                           <p className="text-xs text-[#556E52] dark:text-[#C7E9A5]">{f.category}</p>
                         </div>
-                        <StatusBadge kind={badgeKind} compact />
+                        <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                          {(() => {
+                            const matchedDecision = dependencyGraph.decisions.find(
+                              (d) => d.resolutionState === 'unresolved' && d.findingIds.includes(f.id)
+                            );
+                            if (matchedDecision && matchedDecision.blockedTaskIds.length > 0) {
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    dispatch({ type: 'SET_FOCUSED_DEPENDENCY', id: matchedDecision.id });
+                                    navigate('/dependencies');
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#FDECEC] text-[#B91C1C] dark:bg-[#3B1414] dark:text-[#FCA5A5] border border-[#F9C6C6] dark:border-[#632424] hover:brightness-97"
+                                >
+                                  <Network className="w-3 h-3" />
+                                  Blocks {matchedDecision.blockedTaskIds.length}
+                                </button>
+                              );
+                            }
+                            return null;
+                          })()}
+                          <StatusBadge kind={badgeKind} compact />
+                        </div>
                       </div>
 
                       <p className="text-sm font-medium text-[#1B3B1A] dark:text-[#F3FBE6] mb-1.5">

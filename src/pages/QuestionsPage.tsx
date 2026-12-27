@@ -1,20 +1,30 @@
-import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, Check, Copy, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowDown, ArrowUp, Check, Copy, Network, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { EmptyProjectPrompt } from '../components/EmptyProjectPrompt';
 import { PriorityBadge } from '../components/StatusBadge';
+import { ImpactLevelBadge } from '../components/DecisionImpactCard';
 import { Modal } from '../components/ConfirmModal';
 import { useProject } from '../state/projectStore';
 import { copyToClipboard } from '../lib/clipboard';
+import { sortQuestionsByImpact } from '../lib/dependencyEngine';
 import type { QuestionPriority } from '../types/harofree';
 
 export function QuestionsPage() {
-  const { state, effectiveMessagePreview, dispatch, showToast } = useProject();
+  const { state, dependencyGraph, effectiveMessagePreview, dispatch, showToast } = useProject();
 
   const [showAll, setShowAll] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [customText, setCustomText] = useState('');
   const [customPriority, setCustomPriority] = useState<QuestionPriority>('medium');
+
+  const orderedQuestions = useMemo(() => {
+    if (state.questionSortMode === 'impact') {
+      return sortQuestionsByImpact(state.questions, dependencyGraph.questionImpacts);
+    }
+    return state.questions;
+  }, [state.questions, state.questionSortMode, dependencyGraph.questionImpacts]);
 
   if (!state.hasActiveAnalysis) {
     return (
@@ -27,10 +37,10 @@ export function QuestionsPage() {
     );
   }
 
-  const visibleQuestions = showAll ? state.questions : state.questions.slice(0, 5);
-  const hiddenCount = Math.max(0, state.questions.length - 5);
-  const selectedQuestions = state.questions.filter((q) => q.included);
-  const allSelected = state.questions.length > 0 && selectedQuestions.length === state.questions.length;
+  const visibleQuestions = showAll ? orderedQuestions : orderedQuestions.slice(0, 5);
+  const hiddenCount = Math.max(0, orderedQuestions.length - 5);
+  const selectedQuestions = orderedQuestions.filter((q) => q.included);
+  const allSelected = orderedQuestions.length > 0 && selectedQuestions.length === orderedQuestions.length;
 
   const handleCopyOne = async (text: string) => {
     const res = await copyToClipboard(text);
@@ -91,9 +101,40 @@ export function QuestionsPage() {
           </div>
         </div>
 
-        <p className="text-xs text-[#556E52] dark:text-[#C7E9A5] mb-3">
-          Showing {visibleQuestions.length} of {state.questions.length} questions · {state.projectTitle}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <p className="text-xs text-[#556E52] dark:text-[#C7E9A5]">
+            Showing {visibleQuestions.length} of {orderedQuestions.length} questions · {state.projectTitle}
+          </p>
+          <div className="inline-flex items-center gap-2">
+            <span className="text-[11px] font-medium text-[#556E52] dark:text-[#C7E9A5]">Order:</span>
+            <div className="inline-flex rounded-lg border border-[#DCE8D0] dark:border-[#2C4D2A] bg-white dark:bg-[#142613] p-0.5">
+              <button
+                type="button"
+                aria-pressed={state.questionSortMode === 'manual'}
+                onClick={() => dispatch({ type: 'SET_QUESTION_SORT_MODE', mode: 'manual' })}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                  state.questionSortMode === 'manual'
+                    ? 'bg-[#2E5D2C] text-white dark:bg-[#8FCF6A] dark:text-[#1B3B1A]'
+                    : 'text-[#3D573B] dark:text-[#C7E9A5]'
+                }`}
+              >
+                Manual
+              </button>
+              <button
+                type="button"
+                aria-pressed={state.questionSortMode === 'impact'}
+                onClick={() => dispatch({ type: 'SET_QUESTION_SORT_MODE', mode: 'impact' })}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                  state.questionSortMode === 'impact'
+                    ? 'bg-[#2E5D2C] text-white dark:bg-[#8FCF6A] dark:text-[#1B3B1A]'
+                    : 'text-[#3D573B] dark:text-[#C7E9A5]'
+                }`}
+              >
+                Sort by dependency impact
+              </button>
+            </div>
+          </div>
+        </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Questions List */}
@@ -103,7 +144,9 @@ export function QuestionsPage() {
                 No open clarification questions right now.
               </div>
             ) : (
-              visibleQuestions.map((q, idx) => (
+              visibleQuestions.map((q, idx) => {
+                const impact = dependencyGraph.questionImpacts[q.id];
+                return (
                 <article
                   key={q.id}
                   className={`rounded-xl border p-4 sm:p-5 bg-white dark:bg-[#142613] transition-colors ${
@@ -126,6 +169,7 @@ export function QuestionsPage() {
                         {q.included && <Check className="w-3.5 h-3.5" />}
                       </button>
                       <PriorityBadge priority={q.priority} />
+                      {impact && <ImpactLevelBadge level={impact.impactLevel} />}
                       <span className="text-xs text-[#556E52] dark:text-[#C7E9A5]">Related: {q.relatedLabel}</span>
                     </div>
 
@@ -181,8 +225,25 @@ export function QuestionsPage() {
                   <p className="text-xs text-[#556E52] dark:text-[#C7E9A5] mt-1.5">
                     <strong>Reason:</strong> {q.rationale}
                   </p>
+                  {impact && (
+                    <div className="mt-2 pt-2 border-t border-[#EDF3E6] dark:border-[#213B20] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="inline-flex items-center gap-1.5 text-[#3D573B] dark:text-[#C7E9A5]">
+                        <Network className="w-3 h-3 text-[#5B8F43] dark:text-[#8FCF6A] shrink-0" />
+                        <span>
+                          <strong>Dependency impact:</strong> {impact.summaryLabel}
+                        </span>
+                      </span>
+                      <Link
+                        to="/dependencies"
+                        className="font-medium text-[#2E5D2C] dark:text-[#8FCF6A] hover:underline"
+                      >
+                        Inspect map
+                      </Link>
+                    </div>
+                  )}
                 </article>
-              ))
+                );
+              })
             )}
 
             {hiddenCount > 0 && (
