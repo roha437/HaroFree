@@ -5,6 +5,7 @@ import {
   ArrowRight,
   CheckCircle2,
   FileText,
+  GitCompare,
   History,
   Loader2,
   MessageSquareMore,
@@ -639,6 +640,18 @@ export function ClientRepliesPage() {
                     >
                       <Network className="w-4 h-4" />
                       View Updated Dependencies
+                    </Link>
+                    <Link
+                      to="/scope-changes"
+                      className="min-h-[42px] px-4 rounded-[10px] text-xs sm:text-sm font-medium border border-[#2E5D2C]/35 dark:border-[#8FCF6A]/45 bg-[#EBF6E2] dark:bg-[#1B3B1A] text-[#2E5D2C] dark:text-[#C7E9A5] inline-flex items-center gap-1.5"
+                    >
+                      <GitCompare className="w-4 h-4" />
+                      Compare Scope Changes
+                      {state.scopeChangeCandidates.some((c) => !c.sentToScopeComparison) && (
+                        <span className="ml-0.5 text-[11px] font-bold">
+                          ({state.scopeChangeCandidates.filter((c) => !c.sentToScopeComparison).length})
+                        </span>
+                      )}
                     </Link>
                   </div>
                 </section>

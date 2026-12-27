@@ -20,10 +20,33 @@ export interface EvidenceSpan {
   end: number;
   label?: string;
   /** Source document boundary: defaults to 'original' for backwards compatibility */
-  sourceType?: 'original' | 'reply' | 'manual';
-  /** Reply ID when sourceType === 'reply' */
+  sourceType?: 'original' | 'reply' | 'manual' | 'change_request';
+  /** Reply or scope change request ID when sourceType is 'reply' or 'change_request' */
   sourceId?: string;
 }
+
+export type FindingKind =
+  | 'deliverable'
+  | 'feature'
+  | 'constraint'
+  | 'responsibility'
+  | 'design'
+  | 'timeline'
+  | 'acceptance'
+  | 'context'
+  | 'infrastructure'
+  | 'page_count'
+  | 'page_list';
+
+export type ScopeTargetKind =
+  | FindingKind
+  | 'budget'
+  | 'deadline'
+  | 'exclusion'
+  | 'future'
+  | 'missing_decision'
+  | 'ambiguity'
+  | 'conflict';
 
 export interface Finding {
   id: string;
@@ -491,13 +514,47 @@ export interface ClientResponseCandidate {
 }
 
 /** Reserved for Phase 3: Approved Scope Change Comparison */
+export type ApprovalSource = 'user_confirmed' | 'client_email' | 'meeting_notes' | 'other';
+
+export interface ScopeEvidenceRef {
+  sourceType: 'original' | 'reply' | 'manual' | 'change_request';
+  sourceId: string;
+  label: string;
+  quote: string;
+  start?: number;
+  end?: number;
+}
+
 export interface ApprovedScopeSnapshot {
   id: string;
+  projectId?: string;
+  versionNumber?: number;
   label: string;
   approvedAtIso: string;
+  approvalNote?: string;
+  approvalSource?: ApprovalSource;
   findings: Finding[];
   tasks: TaskItem[];
+  questions?: ClarificationQuestion[];
+  briefSections?: BriefSection[];
   domain: ProjectDomain;
+  projectTitle?: string;
+  originalMessage?: string;
+  /** Structured frozen summaries derived at approval time */
+  approvedRequirements?: Finding[];
+  deliverables?: TaskItem[];
+  responsibilities?: Array<{ party: 'Client' | 'Developer'; item: string; findingId: string }>;
+  budgetSummary?: string | null;
+  timelineSummary?: string | null;
+  acceptanceCriteria?: string[];
+  explicitExclusions?: Finding[];
+  unresolvedItems?: Finding[];
+  originalEvidenceRef?: { projectId: string; textHash: string; length: number };
+  replyEvidenceRefs?: Array<{ replyId: string; sequenceNumber: number; contentHash: string }>;
+  manualDecisions?: Array<{ findingId: string; title: string; value: string; status: FindingStatus; scope: FindingScope }>;
+  sourceChangeRequestId?: string;
+  restoredFromVersionId?: string;
+  changeCountsSummary?: { added: number; modified: number; removed: number; unchanged: number; needsClarification: number };
 }
 
 /** Reserved for Phase 3: Candidate change derived from an approved reply proposal */
@@ -511,6 +568,145 @@ export interface ScopeChangeCandidate {
   approvedValue: string;
   approvedAtIso: string;
   changeType: 'clarification' | 'modification' | 'exclusion' | 'potential_new_scope';
+  sentToScopeComparison?: boolean;
 }
 
+export type ScopeChangeType = 'ADDED' | 'MODIFIED' | 'REMOVED' | 'UNCHANGED';
 
+export type ScopeChangeFlag =
+  | 'unclear'
+  | 'conflicting'
+  | 'conditional'
+  | 'future'
+  | 'requires_clarification'
+  | 'potential_duplicate'
+  | 'exclusion_reversal'
+  | 'equivalent_wording';
+
+export type ScopeChangeReviewStatus =
+  | 'pending'
+  | 'accepted'
+  | 'rejected'
+  | 'needs_clarification';
+
+export type ScopeComparisonMode = 'local' | 'ai';
+
+export interface ScopeEvidenceSpan extends EvidenceSpan {
+  sourceType: 'original' | 'reply' | 'manual' | 'change_request';
+  sourceId: string;
+}
+
+export interface ScopeChangeRecord {
+  id: string;
+  requestId: string;
+  projectId: string;
+  baselineId: string;
+  baselineVersionNumber: number;
+  changeType: ScopeChangeType;
+  flags: ScopeChangeFlag[];
+  reviewStatus: ScopeChangeReviewStatus;
+  /** Target finding ID in the baseline when matching an existing requirement */
+  targetFindingId?: string;
+  targetTitle: string;
+  targetCategory: string;
+  targetKind: ScopeTargetKind;
+  proposedOwner?: TaskOwner;
+  /** Frozen baseline value before the change request */
+  previousValue?: string;
+  previousStatus?: FindingStatus;
+  previousScope?: FindingScope;
+  /** Proposed new value (editable by human reviewer without overwriting originalProposedValue) */
+  proposedValue?: string;
+  originalProposedValue?: string;
+  proposedStatus?: FindingStatus;
+  proposedScope?: FindingScope;
+  /** Strict verified evidence spans (change request for new changes, baseline evidence for unchanged items) */
+  evidence: ScopeEvidenceSpan[];
+  reason: string;
+  /** System-derived impact guidance (never invents pricing/hours/deadlines) */
+  affectedDeliverableIds: string[];
+  affectedDeliverableTitles: string[];
+  affectedDecisionIds: string[];
+  affectedQuestionIds: string[];
+  affectedResponsibilityOwners: TaskOwner[];
+  impactNotes: string[];
+  suggestedClarification?: string;
+  isExclusionReversal?: boolean;
+  isConditional?: boolean;
+  isFuture?: boolean;
+  isConflict?: boolean;
+  isEquivalentWording?: boolean;
+  requiresBudgetReview?: boolean;
+  requiresTimelineReview?: boolean;
+  requiresAcceptanceReview?: boolean;
+  /** Candidate ID when bridged from Phase 2 Client Replies */
+  sourceCandidateId?: string;
+  reviewedAtIso?: string;
+}
+
+export interface ScopeChangeRequestRecord {
+  id: string;
+  projectId: string;
+  baselineId: string;
+  baselineVersionNumber: number;
+  sequenceNumber: number;
+  receivedAtIso: string;
+  rawText: string;
+  /** Exact text whose UTF-16 offsets match evidence spans (equals redacted text if redactedRemote) */
+  analysedText: string;
+  redactedRemote: boolean;
+  comparisonMode: ScopeComparisonMode;
+  model: string | null;
+  contentHash: string;
+  summaryNote?: string;
+  sourceLabel?: string;
+  verificationSummary?: {
+    geminiCount: number;
+    verifiedCount: number;
+    droppedQuoteCount: number;
+    mergedLocalCount: number;
+  };
+}
+
+export interface ScopeChangeCounts {
+  added: number;
+  modified: number;
+  removed: number;
+  unchanged: number;
+  needsClarification: number;
+  pending: number;
+  accepted: number;
+  rejected: number;
+  conflicts: number;
+  exclusionReversals: number;
+}
+
+export interface BaselineDiffItem {
+  key: string;
+  title: string;
+  category: string;
+  changeType: ScopeChangeType;
+  fromValue?: string;
+  toValue?: string;
+  fromScope?: FindingScope;
+  toScope?: FindingScope;
+}
+
+export interface BaselineDiffResult {
+  fromVersionId: string;
+  fromVersionNumber: number;
+  toVersionId: string;
+  toVersionNumber: number;
+  items: BaselineDiffItem[];
+  counts: { added: number; modified: number; removed: number; unchanged: number };
+}
+
+export interface DraftRecoveryMetadata {
+  projectId: string;
+  projectTitle: string;
+  savedAtIso: string;
+  schemaVersion: number;
+  baselineCount: number;
+  findingsCount: number;
+  hasActiveAnalysis: boolean;
+}

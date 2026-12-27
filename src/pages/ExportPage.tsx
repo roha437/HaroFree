@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Copy, Download, Printer, ZoomIn, ZoomOut } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Check, Copy, Download, GitCompare, Printer, ZoomIn, ZoomOut } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { EmptyProjectPrompt } from '../components/EmptyProjectPrompt';
 import { useProject } from '../state/projectStore';
@@ -93,11 +94,20 @@ export function ExportPage() {
   return (
     <AppShell pageTitle="Export Preview">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 md:py-7">
-        <div className="no-print mb-5">
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Export & Document Preview</h1>
-          <p className="text-xs sm:text-sm text-[#556E52] dark:text-[#C7E9A5]">
-            {doc.title} · {doc.statusLabel}
-          </p>
+        <div className="no-print mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Export & Document Preview</h1>
+            <p className="text-xs sm:text-sm text-[#556E52] dark:text-[#C7E9A5]">
+              {doc.title} · {doc.statusLabel}
+            </p>
+          </div>
+          <Link
+            to="/scope-changes"
+            className="min-h-[40px] px-3.5 rounded-[10px] text-xs sm:text-sm font-medium border border-[#2E5D2C]/30 dark:border-[#8FCF6A]/40 bg-[#EBF6E2] dark:bg-[#1B3B1A] text-[#2E5D2C] dark:text-[#C7E9A5] inline-flex items-center gap-1.5 self-start sm:self-auto"
+          >
+            <GitCompare className="w-4 h-4" />
+            Export Scope Change Report
+          </Link>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

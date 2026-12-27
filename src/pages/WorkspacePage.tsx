@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { ConfirmModal, Modal } from '../components/ConfirmModal';
+import { LocalRecoveryBar } from '../components/LocalRecoveryBar';
 import { useProject } from '../state/projectStore';
 import { EXAMPLE_PRESETS } from '../lib/examples';
 import { applyRedaction, detectSensitiveInfo } from '../lib/privacy';
@@ -194,6 +195,10 @@ export function WorkspacePage() {
             </div>
           </div>
         )}
+
+        <div className="mb-5">
+          <LocalRecoveryBar />
+        </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Main Input Column */}

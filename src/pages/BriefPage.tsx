@@ -5,6 +5,8 @@ import {
   ChevronUp,
   Copy,
   Download,
+  GitCompare,
+  Lock,
   MessageSquareReply,
   Network,
   Plus,
@@ -19,9 +21,10 @@ import { AppShell } from '../components/AppShell';
 import { EmptyProjectPrompt } from '../components/EmptyProjectPrompt';
 import { StatusBadge, type BadgeKind } from '../components/StatusBadge';
 import { ConfirmModal, Modal } from '../components/ConfirmModal';
+import { ApproveScopeModal } from '../components/ApproveScopeModal';
 import { useProject } from '../state/projectStore';
 import { copyToClipboard } from '../lib/clipboard';
-import type { BriefSection } from '../types/harofree';
+import type { ApprovalSource, BriefSection } from '../types/harofree';
 
 function mapBriefBadge(badge?: BriefSection['badge']): BadgeKind | null {
   if (!badge) return null;
@@ -33,14 +36,21 @@ function mapBriefBadge(badge?: BriefSection['badge']): BadgeKind | null {
 }
 
 export function BriefPage() {
-  const { state, metrics, dependencyGraph, dispatch, showToast } = useProject();
+  const { state, metrics, conflictGroups, dependencyGraph, dispatch, showToast } = useProject();
   const navigate = useNavigate();
 
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
   const [confirmRestoreOpen, setConfirmRestoreOpen] = useState(false);
+  const [approveModalOpen, setApproveModalOpen] = useState(false);
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [customTitle, setCustomTitle] = useState('');
   const [customContent, setCustomContent] = useState('');
+
+  const projectBaselines = state.approvedBaselines.filter(
+    (b) => (b.projectId ?? state.projectId) === state.projectId
+  );
+  const nextVersionNumber =
+    projectBaselines.reduce((max, b) => Math.max(max, b.versionNumber ?? 1), 0) + 1;
 
   if (!state.hasActiveAnalysis) {
     return (
@@ -156,6 +166,21 @@ export function BriefPage() {
               <MessageSquareReply className="w-3.5 h-3.5" />
               Client replies
             </Link>
+            <Link
+              to="/scope-changes"
+              className="min-h-[38px] px-3 rounded-[10px] text-xs sm:text-sm font-medium border border-[#DCE8D0] dark:border-[#2C4D2A] bg-white dark:bg-[#142613] hover:bg-[#F3FBE6] dark:hover:bg-[#1B3B1A] inline-flex items-center gap-1.5"
+            >
+              <GitCompare className="w-3.5 h-3.5" />
+              Scope changes{projectBaselines.length > 0 ? ` (v${projectBaselines[projectBaselines.length - 1].versionNumber ?? 1})` : ''}
+            </Link>
+            <button
+              type="button"
+              onClick={() => setApproveModalOpen(true)}
+              className="min-h-[38px] px-3.5 rounded-[10px] text-xs sm:text-sm font-semibold border border-[#2E5D2C] dark:border-[#8FCF6A] text-[#2E5D2C] dark:text-[#8FCF6A] hover:bg-[#EBF6E2] dark:hover:bg-[#1B3B1A] inline-flex items-center gap-1.5"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              {projectBaselines.length > 0 ? `Approve Version ${nextVersionNumber}` : 'Approve & Freeze Scope'}
+            </button>
             <button
               type="button"
               onClick={() => setConfirmRestoreOpen(true)}
@@ -414,6 +439,24 @@ export function BriefPage() {
           </div>
         </div>
       </Modal>
+
+      <ApproveScopeModal
+        open={approveModalOpen}
+        projectTitle={state.projectTitle}
+        nextVersionNumber={nextVersionNumber}
+        findings={state.findings}
+        tasks={state.tasks}
+        conflictGroups={conflictGroups}
+        onClose={() => setApproveModalOpen(false)}
+        onApprove={(params: { approvalNote?: string; approvalSource: ApprovalSource }) => {
+          dispatch({
+            type: 'FREEZE_SCOPE_BASELINE',
+            approvalNote: params.approvalNote,
+            approvalSource: params.approvalSource,
+          });
+          navigate('/scope-changes');
+        }}
+      />
     </AppShell>
   );
 }

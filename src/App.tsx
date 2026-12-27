@@ -17,6 +17,7 @@ import { ExportPage } from './pages/ExportPage';
 import { PrivacySettingsPage } from './pages/PrivacySettingsPage';
 import { DependenciesPage } from './pages/DependenciesPage';
 import { ClientRepliesPage } from './pages/ClientRepliesPage';
+import { ScopeChangesPage } from './pages/ScopeChangesPage';
 
 function AutoStartGuard() {
   const navigate = useNavigate();
@@ -45,6 +46,7 @@ export default function App() {
             <Route path="/checklist" element={<ChecklistPage />} />
             <Route path="/questions" element={<QuestionsPage />} />
             <Route path="/replies" element={<ClientRepliesPage />} />
+            <Route path="/scope-changes" element={<ScopeChangesPage />} />
             <Route path="/export" element={<ExportPage />} />
             <Route path="/privacy" element={<PrivacySettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

@@ -164,3 +164,127 @@ export const AnalyzeReplyResponseSchema = z.object({
 export type ValidatedAnalyzeReplyRequest = z.infer<typeof AnalyzeReplyRequestSchema>;
 export type ValidatedAnalyzeReplyResponse = z.infer<typeof AnalyzeReplyResponseSchema>;
 
+/* -------------------------------------------------------------------------- */
+/*  Phase 3: Approved Scope Change Comparison API & Local Persistence Schemas */
+/* -------------------------------------------------------------------------- */
+
+export const ScopeChangeTypeSchema = z.enum(['ADDED', 'MODIFIED', 'REMOVED', 'UNCHANGED']);
+export const ScopeChangeFlagSchema = z.enum([
+  'unclear',
+  'conflicting',
+  'conditional',
+  'future',
+  'requires_clarification',
+  'potential_duplicate',
+  'exclusion_reversal',
+  'equivalent_wording',
+]);
+
+export const ScopeBaselineFindingContextSchema = z.object({
+  id: z.string().min(1).max(100),
+  title: z.string().min(1).max(140),
+  category: z.string().min(1).max(80),
+  value: z.string().max(500),
+  status: FindingStatusSchema,
+  scope: FindingScopeSchema,
+  kind: FindingKindSchema,
+  owner: TaskOwnerSchema.optional(),
+});
+
+export const CompareScopeRequestSchema = z.object({
+  changeRequestText: z.string().trim().min(1, 'Change request cannot be empty').max(8000, 'Maximum 8,000 characters'),
+  domain: z.enum(['web', 'ecommerce', 'mobile', 'logo', 'graphic', 'software', 'general']).default('general'),
+  baselineVersionNumber: z.number().int().positive().max(1000).default(1),
+  baselineFindings: z.array(ScopeBaselineFindingContextSchema).max(80).default([]),
+});
+
+export const ScopeTargetKindSchema = z.enum([
+  'deliverable',
+  'feature',
+  'constraint',
+  'responsibility',
+  'design',
+  'timeline',
+  'acceptance',
+  'context',
+  'infrastructure',
+  'page_count',
+  'page_list',
+  'budget',
+  'deadline',
+  'exclusion',
+  'future',
+  'missing_decision',
+  'ambiguity',
+  'conflict',
+]);
+
+export const ScopeChangeResponseItemSchema = z.object({
+  id: z.string().min(1).max(120),
+  changeType: ScopeChangeTypeSchema,
+  flags: z.array(ScopeChangeFlagSchema).max(8).default([]),
+  targetFindingId: z.string().min(1).max(100).optional(),
+  targetTitle: z.string().min(1).max(140),
+  targetCategory: z.string().min(1).max(80),
+  targetKind: ScopeTargetKindSchema,
+  proposedOwner: TaskOwnerSchema.optional(),
+  previousValue: z.string().max(500).optional(),
+  previousStatus: FindingStatusSchema.optional(),
+  previousScope: FindingScopeSchema.optional(),
+  proposedValue: z.string().max(600).optional(),
+  proposedStatus: FindingStatusSchema.optional(),
+  proposedScope: FindingScopeSchema.optional(),
+  evidence: z.array(EvidenceSpanSchema).max(8),
+  reason: z.string().min(1).max(800),
+  suggestedClarification: z.string().max(500).optional(),
+  isExclusionReversal: z.boolean().optional(),
+  isConditional: z.boolean().optional(),
+  isFuture: z.boolean().optional(),
+  isConflict: z.boolean().optional(),
+  isEquivalentWording: z.boolean().optional(),
+  requiresBudgetReview: z.boolean().optional(),
+  requiresTimelineReview: z.boolean().optional(),
+  requiresAcceptanceReview: z.boolean().optional(),
+});
+
+export const CompareScopeResponseSchema = z.object({
+  mode: z.literal('ai'),
+  model: z.string().min(1),
+  changes: z.array(ScopeChangeResponseItemSchema),
+  summaryNote: z.string().max(500).optional(),
+  verificationSummary: ReplyVerificationSummarySchema.optional(),
+});
+
+export type ValidatedCompareScopeRequest = z.infer<typeof CompareScopeRequestSchema>;
+export type ValidatedCompareScopeResponse = z.infer<typeof CompareScopeResponseSchema>;
+
+export const PersistedProjectDraftSchema = z.object({
+  schemaVersion: z.number().int().positive(),
+  savedAtIso: z.string().min(1),
+  projectId: z.string().min(1).max(120),
+  projectTitle: z.string().max(200),
+  originalMessage: z.string().max(12000),
+  draftInput: z.string().max(12000),
+  analysisMode: z.enum(['local', 'ai']),
+  preferredMode: z.enum(['local', 'ai']),
+  domain: z.enum(['web', 'ecommerce', 'mobile', 'logo', 'graphic', 'software', 'general']),
+  hasActiveAnalysis: z.boolean(),
+  findings: z.array(z.record(z.string(), z.unknown())),
+  tasks: z.array(z.record(z.string(), z.unknown())),
+  questions: z.array(z.record(z.string(), z.unknown())),
+  briefSections: z.array(z.record(z.string(), z.unknown())),
+  clientReplies: z.array(z.record(z.string(), z.unknown())).default([]),
+  replyProposals: z.array(z.record(z.string(), z.unknown())).default([]),
+  scopeChangeCandidates: z.array(z.record(z.string(), z.unknown())).default([]),
+  approvedBaselines: z.array(z.record(z.string(), z.unknown())).default([]),
+  activeBaselineId: z.string().nullable().default(null),
+  scopeChangeRequests: z.array(z.record(z.string(), z.unknown())).default([]),
+  scopeChangeRecords: z.array(z.record(z.string(), z.unknown())).default([]),
+  activeScopeRequestId: z.string().nullable().default(null),
+  workingRevisionAppliedBaselineId: z.string().nullable().default(null),
+  questionSortMode: z.enum(['manual', 'impact']).default('manual'),
+  messagePreviewCustom: z.string().nullable().default(null),
+  messagePreviewEdited: z.boolean().default(false),
+  selectedExportSections: z.record(z.string(), z.boolean()).optional(),
+  privacyOptions: z.record(z.string(), z.unknown()).optional(),
+});

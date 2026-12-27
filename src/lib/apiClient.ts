@@ -4,6 +4,10 @@ import {
   AnalyzeReplyResponseSchema,
   AnalyzeRequestSchema,
   AnalyzeResponseSchema,
+  CompareScopeRequestSchema,
+  CompareScopeResponseSchema,
+  type ValidatedCompareScopeRequest,
+  type ValidatedCompareScopeResponse,
   verifyEvidenceSpans,
 } from './schema';
 
@@ -25,6 +29,10 @@ export function getRemoteAnalyzeEndpoint(): string {
 
 export function getRemoteAnalyzeReplyEndpoint(): string {
   return `${API_BASE_URL}/api/v1/analyze-reply`;
+}
+
+export function getRemoteCompareScopeEndpoint(): string {
+  return `${API_BASE_URL}/api/v1/compare-scope`;
 }
 
 export interface BackendHealthStatus {
@@ -395,6 +403,140 @@ export async function analyzeReplyRemote(
     inflightReplyClientRequests.delete(dedupKey);
   });
   inflightReplyClientRequests.set(dedupKey, promise);
+  return promise;
+}
+
+const inflightScopeClientRequests = new Map<string, Promise<ValidatedCompareScopeResponse>>();
+
+export async function compareScopeRemote(
+  payload: ValidatedCompareScopeRequest,
+  signal?: AbortSignal,
+  timeoutMs = 38000
+): Promise<ValidatedCompareScopeResponse> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new RemoteAnalysisError(
+      'offline',
+      'You appear to be offline. Your change request is preserved—switch to Local Scope Comparison to continue.'
+    );
+  }
+
+  const parsedReq = CompareScopeRequestSchema.safeParse(payload);
+  if (!parsedReq.success) {
+    throw new RemoteAnalysisError(
+      'invalid_response',
+      parsedReq.error.issues[0]?.message ?? 'Invalid scope comparison input.'
+    );
+  }
+
+  const dedupKey = `${parsedReq.data.domain}|v${parsedReq.data.baselineVersionNumber}|${parsedReq.data.baselineFindings.length}|${parsedReq.data.changeRequestText}`;
+  if (!signal) {
+    const existing = inflightScopeClientRequests.get(dedupKey);
+    if (existing) return existing;
+  }
+
+  const execute = async (): Promise<ValidatedCompareScopeResponse> => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    const onExternalAbort = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) {
+        window.clearTimeout(timer);
+        throw new RemoteAnalysisError('aborted', 'Scope comparison cancelled.');
+      }
+      signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+
+    try {
+      const res = await fetch(getRemoteCompareScopeEndpoint(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(parsedReq.data),
+        signal: controller.signal,
+      });
+
+      if (!res.ok) {
+        let parsedErr: { error?: string; message?: string } | null = null;
+        try {
+          parsedErr = (await res.json()) as { error?: string; message?: string };
+        } catch {
+          parsedErr = null;
+        }
+        const safeMsg = typeof parsedErr?.message === 'string' && parsedErr.message.trim() ? parsedErr.message : null;
+        if (res.status === 429) {
+          throw new RemoteAnalysisError(
+            'rate_limit',
+            safeMsg ?? 'Too many scope comparison requests. Please wait briefly or use Local Scope Comparison.'
+          );
+        }
+        if (res.status === 503 || parsedErr?.error === 'missing_key') {
+          throw new RemoteAnalysisError(
+            'missing_key',
+            safeMsg ?? 'Gemini AI is not configured on this server. You can continue with Local Scope Comparison.'
+          );
+        }
+        if (res.status === 504 || parsedErr?.error === 'timeout') {
+          throw new RemoteAnalysisError(
+            'timeout',
+            safeMsg ?? 'Gemini AI took too long to compare scope. Your message is preserved—please retry or use Local Scope Comparison.'
+          );
+        }
+        if (parsedErr?.error === 'invalid_response') {
+          throw new RemoteAnalysisError(
+            'invalid_response',
+            safeMsg ?? 'Gemini AI returned an unexpected scope comparison schema. You can continue with Local Scope Comparison.'
+          );
+        }
+        throw new RemoteAnalysisError(
+          'server_error',
+          safeMsg ?? `The scope comparison service responded with status ${res.status}. You can continue with Local Scope Comparison.`
+        );
+      }
+
+      const json: unknown = await res.json();
+      const parsedRes = CompareScopeResponseSchema.safeParse(json);
+      if (!parsedRes.success) {
+        throw new RemoteAnalysisError(
+          'invalid_response',
+          'The scope comparison service returned an unexpected schema. Your message is preserved—you can continue with Local Scope Comparison.'
+        );
+      }
+
+      // Strictly verify every returned evidence span against THIS exact change request text
+      const verifiedChanges = parsedRes.data.changes
+        .map((c) => {
+          const validSpans = verifyEvidenceSpans(parsedReq.data.changeRequestText, c.evidence);
+          return { ...c, evidence: validSpans };
+        })
+        .filter((c) => c.evidence.length > 0);
+
+      return { ...parsedRes.data, changes: verifiedChanges };
+    } catch (err) {
+      if (err instanceof RemoteAnalysisError) throw err;
+      if (controller.signal.aborted) {
+        if (signal?.aborted) {
+          throw new RemoteAnalysisError('aborted', 'Scope comparison cancelled.');
+        }
+        throw new RemoteAnalysisError(
+          'timeout',
+          'Scope comparison timed out. Your message is preserved—please retry or use Local Scope Comparison.'
+        );
+      }
+      throw new RemoteAnalysisError(
+        'server_error',
+        'Unable to reach the scope comparison service. Your message is preserved—you can continue with Local Scope Comparison.'
+      );
+    } finally {
+      window.clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onExternalAbort);
+    }
+  };
+
+  if (signal) return execute();
+
+  const promise = execute().finally(() => {
+    inflightScopeClientRequests.delete(dedupKey);
+  });
+  inflightScopeClientRequests.set(dedupKey, promise);
   return promise;
 }
 

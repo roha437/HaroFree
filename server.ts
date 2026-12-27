@@ -4,17 +4,19 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AnalyzeReplyRequestSchema, AnalyzeRequestSchema } from './src/lib/schema.ts';
+import { AnalyzeReplyRequestSchema, AnalyzeRequestSchema, CompareScopeRequestSchema, type ValidatedCompareScopeResponse } from './src/lib/schema.ts';
 import { analyseLocal } from './src/lib/analyzer.ts';
 import {
   callGeminiAnalysis,
   callGeminiReplyAnalysis,
+  callGeminiScopeComparison,
   GEMINI_MODEL,
   GeminiClientError,
   isGeminiConfigured,
 } from './server/geminiClient.ts';
 import { runHybridAnalysis, type HybridAnalysisResult } from './server/hybridAnalyzer.ts';
 import { runHybridReplyAnalysis } from './server/hybridReplyAnalyzer.ts';
+import { runHybridScopeComparison } from './server/hybridScopeAnalyzer.ts';
 import type { AnalyzeReplyResponse } from './src/types/harofree.ts';
 import { createRateLimiter, createResponseCache } from './server/rateLimiter.ts';
 
@@ -41,8 +43,14 @@ const replyResponseCache = createResponseCache<AnalyzeReplyResponse>({
   maxEntries: 50,
 });
 
+const scopeResponseCache = createResponseCache<ValidatedCompareScopeResponse>({
+  ttlMs: 120_000,
+  maxEntries: 50,
+});
+
 const inFlightRequests = new Map<string, Promise<HybridAnalysisResult>>();
 const inFlightReplyRequests = new Map<string, Promise<AnalyzeReplyResponse>>();
+const inFlightScopeRequests = new Map<string, Promise<ValidatedCompareScopeResponse>>();
 
 function getClientIp(req: Request): string {
   const forwarded = req.headers['x-forwarded-for'];
@@ -297,6 +305,114 @@ export function createApp() {
     } finally {
       clearTimeout(timer);
       inFlightReplyRequests.delete(cacheKey);
+    }
+  });
+
+  // Phase 3: Approved Scope Change Comparison (Hybrid Gemini + Local Verification)
+  app.post('/api/v1/compare-scope', async (req: Request, res: Response) => {
+    const ip = getClientIp(req);
+    const limit = rateLimiter.check(`scope:${ip}`);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+      res.status(429).json({
+        error: 'rate_limit',
+        message: 'Too many scope comparison requests. Please wait briefly or continue with Local Scope Comparison.',
+        fallbackAvailable: true,
+      });
+      return;
+    }
+
+    const parsed = CompareScopeRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'invalid_request',
+        message: parsed.error.issues[0]?.message ?? 'Invalid scope comparison request.',
+        fallbackAvailable: true,
+      });
+      return;
+    }
+
+    if (!isGeminiConfigured()) {
+      res.status(503).json({
+        error: 'missing_key',
+        message: 'Gemini AI is not configured on this server. You can continue with Local Scope Comparison.',
+        fallbackAvailable: true,
+      });
+      return;
+    }
+
+    const reqData = parsed.data;
+    const cacheKey = scopeResponseCache.hashKey(
+      `${reqData.domain}|v${reqData.baselineVersionNumber}|${JSON.stringify(reqData.baselineFindings)}|${reqData.changeRequestText}`
+    );
+
+    const cached = scopeResponseCache.get(cacheKey);
+    if (cached) {
+      res.json(cached);
+      return;
+    }
+
+    const existingPromise = inFlightScopeRequests.get(cacheKey);
+    if (existingPromise) {
+      try {
+        const result = await existingPromise;
+        res.json(result);
+      } catch (err) {
+        const gErr =
+          err instanceof GeminiClientError
+            ? err
+            : new GeminiClientError(
+                'upstream_error',
+                'Gemini AI could not compare this scope request. Your message is preserved—you can continue with Local Scope Comparison.'
+              );
+        res.status(gErr.httpStatus).json({
+          error: gErr.code,
+          message: gErr.message,
+          fallbackAvailable: true,
+        });
+      }
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ANALYZE_TIMEOUT_MS);
+
+    const workPromise = (async (): Promise<ValidatedCompareScopeResponse> => {
+      const geminiRaw = await callGeminiScopeComparison(
+        {
+          changeRequestText: reqData.changeRequestText,
+          domain: reqData.domain,
+          baselineVersionNumber: reqData.baselineVersionNumber,
+          baselineFindings: reqData.baselineFindings,
+        },
+        controller.signal
+      );
+      const hybrid = runHybridScopeComparison(reqData, geminiRaw);
+      scopeResponseCache.set(cacheKey, hybrid);
+      return hybrid;
+    })();
+
+    inFlightScopeRequests.set(cacheKey, workPromise);
+
+    try {
+      const result = await workPromise;
+      res.json(result);
+    } catch (err) {
+      const gErr =
+        err instanceof GeminiClientError
+          ? err
+          : new GeminiClientError(
+              'upstream_error',
+              'Gemini AI could not compare this scope request. Your message is preserved—you can continue with Local Scope Comparison.'
+            );
+      res.status(gErr.httpStatus).json({
+        error: gErr.code,
+        message: gErr.message,
+        fallbackAvailable: true,
+      });
+    } finally {
+      clearTimeout(timer);
+      inFlightScopeRequests.delete(cacheKey);
     }
   });
 

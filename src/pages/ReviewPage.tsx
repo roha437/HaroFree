@@ -203,6 +203,13 @@ export function ReviewPage() {
               <MessageSquareReply className="w-4 h-4" />
               Client replies
             </Link>
+            <Link
+              to="/scope-changes"
+              className="min-h-[40px] px-3.5 py-2 rounded-[10px] text-sm font-medium border border-[#DCE8D0] dark:border-[#2C4D2A] bg-white dark:bg-[#142613] hover:bg-[#F3FBE6] dark:hover:bg-[#1B3B1A] inline-flex items-center gap-1.5"
+            >
+              <GitCompare className="w-4 h-4" />
+              Scope changes
+            </Link>
             <button
               type="button"
               onClick={() => navigate('/brief')}

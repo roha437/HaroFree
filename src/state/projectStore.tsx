@@ -2,12 +2,15 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type {
   AnalysisMode,
   AnalysisResult,
+  ApprovalSource,
+  ApprovedScopeSnapshot,
   BriefSection,
   ClarificationQuestion,
   ClientReplyRecord,
   CompletenessMetrics,
   ConflictGroup,
   DependencyGraph,
+  DraftRecoveryMetadata,
   EvidenceSpan,
   ExportSectionKey,
   Finding,
@@ -20,6 +23,9 @@ import type {
   QuestionSortMode,
   ReplyProposal,
   ScopeChangeCandidate,
+  ScopeChangeRecord,
+  ScopeChangeRequestRecord,
+  ScopeChangeReviewStatus,
   TaskItem,
   TaskMetrics,
   TaskOwner,
@@ -43,9 +49,32 @@ import {
   isProposalStale,
   validateReplyInput,
 } from '../lib/replyValidation';
+import { applyAcceptedChangesToFindings, compareScopeLocal } from '../lib/scopeComparison';
+import {
+  computeScopeChangeCounts,
+  computeScopeContentHash,
+  createApprovedScopeBaseline,
+  deepCloneBaseline,
+  detectDuplicateScopeRequest,
+  diffTwoBaselines,
+  evaluateBaselineFreezeReadiness,
+  isScopeChangeStale,
+  validateScopeChangeInput,
+} from '../lib/scopeValidation';
+import {
+  clearSavedProjectDraft,
+  DRAFT_SCHEMA_VERSION,
+  extractDraftMetadata,
+  getDraftRecoveryPreference,
+  loadProjectDraft,
+  saveProjectDraft,
+  setDraftRecoveryPreference,
+  type PersistedProjectDraftPayload,
+} from '../lib/localPersistence';
 import {
   analyzeRemote,
   analyzeReplyRemote,
+  compareScopeRemote,
   fetchBackendHealth,
   isRemoteApiConfigured,
   RemoteAnalysisError,
@@ -59,6 +88,10 @@ function makeProjectId(): string {
 
 function makeReplyId(): string {
   return `reply-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function makeScopeReqId(): string {
+  return `sreq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
 export type AnalysisRunStatus = 'idle' | 'loading' | 'error' | 'success';
@@ -128,6 +161,32 @@ export interface ProjectState {
   replyAnalysisError: string | null;
   /** Reserved Phase 3 hook populated only from explicitly approved proposals */
   scopeChangeCandidates: ScopeChangeCandidate[];
+  /** Phase 3: Immutable versioned approved baselines (never mutated by undo/redo or edits) */
+  approvedBaselines: ApprovedScopeSnapshot[];
+  /** Phase 3: Currently selected baseline version ID for comparison */
+  activeBaselineId: string | null;
+  /** Phase 3: Submitted scope change requests */
+  scopeChangeRequests: ScopeChangeRequestRecord[];
+  /** Phase 3: Classified scope change records */
+  scopeChangeRecords: ScopeChangeRecord[];
+  /** Phase 3: Currently viewed scope change request ID */
+  activeScopeRequestId: string | null;
+  /** Phase 3: Editable draft change request message */
+  scopeDraft: string;
+  /** Phase 3: Scope comparison run status */
+  scopeComparisonStatus: AnalysisRunStatus;
+  /** Phase 3: Safe error message from scope comparison */
+  scopeComparisonError: string | null;
+  /** Phase 3: Tracks which baseline ID has accepted working changes ready to approve as Version N+1 */
+  workingRevisionAppliedBaselineId: string | null;
+  /** Phase 3: Local IndexedDB draft recovery toggle (opt-in) */
+  recoveryEnabled: boolean;
+  /** Phase 3: Metadata of a detected saved draft waiting for user decision */
+  pendingRecoveryDraft: DraftRecoveryMetadata | null;
+  /** Phase 3: Metadata of the last successful local save */
+  lastSavedDraftInfo: DraftRecoveryMetadata | null;
+  /** Phase 3: Non-blocking storage error message */
+  storageStatusError: string | null;
 }
 
 export const DEFAULT_EXPORT_SECTIONS: Record<ExportSectionKey, boolean> = {
@@ -189,6 +248,19 @@ const INITIAL_STATE: ProjectState = {
   replyAnalysisStatus: 'idle',
   replyAnalysisError: null,
   scopeChangeCandidates: [],
+  approvedBaselines: [],
+  activeBaselineId: null,
+  scopeChangeRequests: [],
+  scopeChangeRecords: [],
+  activeScopeRequestId: null,
+  scopeDraft: '',
+  scopeComparisonStatus: 'idle',
+  scopeComparisonError: null,
+  workingRevisionAppliedBaselineId: null,
+  recoveryEnabled: false,
+  pendingRecoveryDraft: null,
+  lastSavedDraftInfo: null,
+  storageStatusError: null,
 };
 
 function cloneReplyRecord(r: ClientReplyRecord): ClientReplyRecord {
@@ -315,7 +387,37 @@ type Action =
       type: 'APPROVE_PROPOSALS';
       proposalIds: string[];
       conflictResolutionMode?: 'replace_confirmed' | 'keep_unresolved';
-    };
+    }
+  /* Phase 3: Approved Scope Change Comparison */
+  | {
+      type: 'FREEZE_SCOPE_BASELINE';
+      approvalNote?: string;
+      approvalSource?: ApprovalSource;
+      sourceChangeRequestId?: string;
+      changeCountsSummary?: ApprovedScopeSnapshot['changeCountsSummary'];
+    }
+  | { type: 'SELECT_ACTIVE_BASELINE'; baselineId: string | null }
+  | { type: 'SET_SCOPE_DRAFT'; text: string }
+  | { type: 'SCOPE_COMPARE_START' }
+  | { type: 'SCOPE_COMPARE_ERROR'; message: string }
+  | {
+      type: 'ADD_SCOPE_COMPARISON';
+      request: ScopeChangeRequestRecord;
+      changes: ScopeChangeRecord[];
+      clearDraft?: boolean;
+    }
+  | { type: 'SELECT_ACTIVE_SCOPE_REQUEST'; requestId: string | null }
+  | { type: 'UPDATE_SCOPE_CHANGE_VALUE'; changeId: string; proposedValue: string }
+  | { type: 'SET_SCOPE_CHANGE_STATUS'; changeId: string; status: ScopeChangeReviewStatus }
+  | { type: 'APPLY_ACCEPTED_SCOPE_CHANGES'; requestId?: string }
+  | { type: 'RESTORE_BASELINE_VERSION'; versionId: string; approvalNote?: string }
+  | { type: 'SEND_CANDIDATE_TO_SCOPE'; candidateId: string }
+  /* Phase 3: Local Draft Recovery */
+  | { type: 'SET_RECOVERY_ENABLED'; enabled: boolean }
+  | { type: 'SET_PENDING_RECOVERY_DRAFT'; meta: DraftRecoveryMetadata | null }
+  | { type: 'SET_LAST_SAVED_DRAFT'; meta: DraftRecoveryMetadata | null }
+  | { type: 'SET_STORAGE_ERROR'; message: string | null }
+  | { type: 'HYDRATE_SAVED_DRAFT'; payload: PersistedProjectDraftPayload };
 
 function reducer(state: ProjectState, action: Action): ProjectState {
   switch (action.type) {
@@ -1156,6 +1258,478 @@ function reducer(state: ProjectState, action: Action): ProjectState {
         },
       };
     }
+    /* -------------------------------------------------------------------- */
+    /*  Phase 3: Approved Scope Change Comparison Reducers                  */
+    /* -------------------------------------------------------------------- */
+    case 'FREEZE_SCOPE_BASELINE': {
+      if (!state.hasActiveAnalysis) return state;
+      const conflictGroups = deriveConflictGroups(state.findings);
+      const readiness = evaluateBaselineFreezeReadiness(state.findings, conflictGroups);
+      if (!readiness.canFreeze) {
+        return {
+          ...state,
+          toast: {
+            id: `${Date.now()}`,
+            tone: 'warning',
+            message: readiness.blockReason ?? 'Resolve active contradictions before approving this baseline.',
+          },
+        };
+      }
+
+      const projectBaselines = state.approvedBaselines.filter(
+        (b) => (b.projectId ?? state.projectId) === state.projectId
+      );
+
+      // Duplicate-click guard: prevent creating an identical version from rapid repeated clicks
+      const latest = projectBaselines[projectBaselines.length - 1];
+      if (latest) {
+        const sameTitle = (latest.projectTitle ?? state.projectTitle) === state.projectTitle;
+        const sameFindings = JSON.stringify(latest.findings) === JSON.stringify(state.findings);
+        const sameTasks = JSON.stringify(latest.tasks) === JSON.stringify(state.tasks);
+        const sameNote = (latest.approvalNote ?? '') === (action.approvalNote?.trim() ?? '');
+        if (sameTitle && sameFindings && sameTasks && sameNote && !action.sourceChangeRequestId) {
+          return {
+            ...state,
+            toast: {
+              id: `${Date.now()}`,
+              tone: 'info',
+              message: `No changes since ${latest.label}. Duplicate baseline version skipped.`,
+            },
+          };
+        }
+      }
+
+      const nextVersionNumber =
+        projectBaselines.reduce((max, b) => Math.max(max, b.versionNumber ?? 1), 0) + 1;
+
+      const snapshot = createApprovedScopeBaseline({
+        projectId: state.projectId,
+        versionNumber: nextVersionNumber,
+        projectTitle: state.projectTitle,
+        domain: state.domain,
+        originalMessage: state.originalMessage,
+        findings: state.findings,
+        tasks: state.tasks,
+        questions: state.questions,
+        briefSections: state.briefSections,
+        clientReplies: state.clientReplies,
+        approvalNote: action.approvalNote,
+        approvalSource: action.approvalSource,
+        sourceChangeRequestId: action.sourceChangeRequestId,
+        changeCountsSummary: latest
+          ? (() => {
+              const tempSnapshot = createApprovedScopeBaseline({
+                projectId: state.projectId,
+                versionNumber: nextVersionNumber,
+                projectTitle: state.projectTitle,
+                domain: state.domain,
+                originalMessage: state.originalMessage,
+                findings: state.findings,
+                tasks: state.tasks,
+                questions: state.questions,
+                briefSections: state.briefSections,
+                clientReplies: state.clientReplies,
+              });
+              const d = diffTwoBaselines(latest, tempSnapshot);
+              return {
+                added: d.counts.added,
+                modified: d.counts.modified,
+                removed: d.counts.removed,
+                unchanged: d.counts.unchanged,
+                needsClarification: 0,
+              };
+            })()
+          : action.changeCountsSummary,
+      });
+
+      return {
+        ...state,
+        approvedBaselines: [...state.approvedBaselines, deepCloneBaseline(snapshot)],
+        activeBaselineId: snapshot.id,
+        workingRevisionAppliedBaselineId: null,
+        hasUnsavedChanges: true,
+        toast: {
+          id: `${Date.now()}`,
+          tone: 'success',
+          message: `Approved & frozen as ${snapshot.label}. Historical versions remain immutable.`,
+        },
+      };
+    }
+    case 'SELECT_ACTIVE_BASELINE':
+      return {
+        ...state,
+        activeBaselineId: action.baselineId,
+        scopeComparisonError: null,
+      };
+    case 'SET_SCOPE_DRAFT':
+      return {
+        ...state,
+        scopeDraft: action.text,
+        scopeComparisonError: null,
+      };
+    case 'SCOPE_COMPARE_START':
+      return {
+        ...state,
+        scopeComparisonStatus: 'loading',
+        scopeComparisonError: null,
+      };
+    case 'SCOPE_COMPARE_ERROR':
+      return {
+        ...state,
+        scopeComparisonStatus: 'error',
+        scopeComparisonError: action.message,
+      };
+    case 'ADD_SCOPE_COMPARISON': {
+      return {
+        ...state,
+        scopeChangeRequests: [...state.scopeChangeRequests, action.request],
+        scopeChangeRecords: [...state.scopeChangeRecords, ...action.changes],
+        activeScopeRequestId: action.request.id,
+        scopeDraft: action.clearDraft ? '' : state.scopeDraft,
+        scopeComparisonStatus: 'success',
+        scopeComparisonError: null,
+        hasUnsavedChanges: true,
+        toast: {
+          id: `${Date.now()}`,
+          tone: 'success',
+          message: `Scope comparison ready (${action.changes.filter((c) => c.changeType !== 'UNCHANGED').length} change item${
+            action.changes.filter((c) => c.changeType !== 'UNCHANGED').length === 1 ? '' : 's'
+          } to review).`,
+        },
+      };
+    }
+    case 'SELECT_ACTIVE_SCOPE_REQUEST':
+      return {
+        ...state,
+        activeScopeRequestId: action.requestId,
+        scopeComparisonError: null,
+      };
+    case 'UPDATE_SCOPE_CHANGE_VALUE': {
+      return {
+        ...state,
+        scopeChangeRecords: state.scopeChangeRecords.map((c) =>
+          c.id === action.changeId
+            ? {
+                ...c,
+                originalProposedValue: c.originalProposedValue ?? c.proposedValue,
+                proposedValue: action.proposedValue,
+              }
+            : c
+        ),
+        hasUnsavedChanges: true,
+      };
+    }
+    case 'SET_SCOPE_CHANGE_STATUS': {
+      const nowIso = new Date().toISOString();
+      return {
+        ...state,
+        scopeChangeRecords: state.scopeChangeRecords.map((c) =>
+          c.id === action.changeId
+            ? { ...c, reviewStatus: action.status, reviewedAtIso: nowIso }
+            : c
+        ),
+        hasUnsavedChanges: true,
+      };
+    }
+    case 'APPLY_ACCEPTED_SCOPE_CHANGES': {
+      const activeBaseline = state.approvedBaselines.find((b) => b.id === state.activeBaselineId) ?? null;
+      if (!activeBaseline) {
+        return {
+          ...state,
+          toast: {
+            id: `${Date.now()}`,
+            tone: 'warning',
+            message: 'Approve a baseline before applying accepted scope changes.',
+          },
+        };
+      }
+
+      const targetReqId = action.requestId ?? state.activeScopeRequestId;
+      const candidateChanges = state.scopeChangeRecords.filter(
+        (c) =>
+          c.reviewStatus === 'accepted' &&
+          c.changeType !== 'UNCHANGED' &&
+          (!targetReqId || c.requestId === targetReqId)
+      );
+
+      if (candidateChanges.length === 0) {
+        return {
+          ...state,
+          toast: {
+            id: `${Date.now()}`,
+            tone: 'info',
+            message: 'Mark at least one change as Accepted before applying to your working revision.',
+          },
+        };
+      }
+
+      const freshChanges = candidateChanges.filter((c) => !isScopeChangeStale(c, activeBaseline));
+      const staleCount = candidateChanges.length - freshChanges.length;
+
+      if (freshChanges.length === 0) {
+        return {
+          ...state,
+          toast: {
+            id: `${Date.now()}`,
+            tone: 'warning',
+            message: 'These accepted changes belong to an older baseline version. Re-run comparison against the active baseline.',
+          },
+        };
+      }
+
+      const { nextFindings, affectedFindingIds } = applyAcceptedChangesToFindings(state.findings, freshChanges);
+      if (affectedFindingIds.length === 0) {
+        return {
+          ...state,
+          toast: {
+            id: `${Date.now()}`,
+            tone: 'info',
+            message: 'Accepted changes are already reflected in your working revision.',
+          },
+        };
+      }
+
+      const cascaded = cascadeFromFindings(state, nextFindings, affectedFindingIds);
+      return {
+        ...state,
+        ...pushHistory(state),
+        ...cascaded,
+        workingRevisionAppliedBaselineId: activeBaseline.id,
+        toast: {
+          id: `${Date.now()}`,
+          tone: staleCount > 0 ? 'warning' : 'success',
+          message: `Applied ${affectedFindingIds.length} accepted change${
+            affectedFindingIds.length === 1 ? '' : 's'
+          } to working revision.${staleCount > 0 ? ` Skipped ${staleCount} stale item(s).` : ''} Approve as a new baseline version when ready.`,
+        },
+      };
+    }
+    case 'RESTORE_BASELINE_VERSION': {
+      const target = state.approvedBaselines.find((b) => b.id === action.versionId);
+      if (!target) return state;
+
+      const projectBaselines = state.approvedBaselines.filter(
+        (b) => (b.projectId ?? state.projectId) === state.projectId
+      );
+      const nextVersionNumber =
+        projectBaselines.reduce((max, b) => Math.max(max, b.versionNumber ?? 1), 0) + 1;
+
+      const restoredSnapshot = createApprovedScopeBaseline({
+        projectId: state.projectId,
+        versionNumber: nextVersionNumber,
+        projectTitle: target.projectTitle ?? state.projectTitle,
+        domain: target.domain,
+        originalMessage: target.originalMessage ?? state.originalMessage,
+        findings: target.findings,
+        tasks: target.tasks,
+        questions: target.questions ?? state.questions,
+        briefSections: target.briefSections ?? state.briefSections,
+        clientReplies: state.clientReplies,
+        approvalNote:
+          action.approvalNote?.trim() ||
+          `Restored from ${target.label} (no historical versions deleted)`,
+        approvalSource: 'user_confirmed',
+        restoredFromVersionId: target.id,
+      });
+
+      return {
+        ...state,
+        ...pushHistory(state),
+        projectTitle: restoredSnapshot.projectTitle ?? state.projectTitle,
+        findings: restoredSnapshot.findings.map((f) => ({ ...f, evidence: f.evidence.map((e) => ({ ...e })) })),
+        tasks: restoredSnapshot.tasks.map((t) => ({ ...t })),
+        questions: (restoredSnapshot.questions ?? state.questions).map((q) => ({ ...q })),
+        briefSections: (restoredSnapshot.briefSections ?? state.briefSections).map((s) => ({ ...s })),
+        approvedBaselines: [...state.approvedBaselines, deepCloneBaseline(restoredSnapshot)],
+        activeBaselineId: restoredSnapshot.id,
+        workingRevisionAppliedBaselineId: null,
+        toast: {
+          id: `${Date.now()}`,
+          tone: 'success',
+          message: `Restored ${target.label} as new ${restoredSnapshot.label}. Previous versions remain preserved.`,
+        },
+      };
+    }
+    case 'SEND_CANDIDATE_TO_SCOPE': {
+      const candidate = state.scopeChangeCandidates.find((c) => c.id === action.candidateId);
+      if (!candidate) return state;
+      if (candidate.sentToScopeComparison) {
+        return {
+          ...state,
+          toast: { id: `${Date.now()}`, tone: 'info', message: 'This item was already sent to Scope Changes.' },
+        };
+      }
+
+      const activeBaseline = state.approvedBaselines.find((b) => b.id === state.activeBaselineId) ?? null;
+      const lineToAdd = `Add ${candidate.approvedValue}`;
+      const nextDraft = state.scopeDraft.trim()
+        ? `${state.scopeDraft.trim()}\n${lineToAdd}`
+        : lineToAdd;
+
+      const updatedCandidates = state.scopeChangeCandidates.map((c) =>
+        c.id === candidate.id ? { ...c, sentToScopeComparison: true } : c
+      );
+
+      // If a baseline exists, also queue a non-duplicate pending change record linked to the candidate
+      if (activeBaseline) {
+        const alreadyExists = state.scopeChangeRecords.some(
+          (r) => r.sourceCandidateId === candidate.id
+        );
+        if (alreadyExists) {
+          return {
+            ...state,
+            scopeChangeCandidates: updatedCandidates,
+            toast: { id: `${Date.now()}`, tone: 'info', message: 'Already queued in Scope Changes.' },
+          };
+        }
+        const replyRecord = state.clientReplies.find((r) => r.id === candidate.replyId);
+        const proposal = state.replyProposals.find((p) => p.id === candidate.proposalId);
+        const reqId = `sreq-cand-${candidate.id}`;
+        const newReq: ScopeChangeRequestRecord = {
+          id: reqId,
+          projectId: state.projectId,
+          baselineId: activeBaseline.id,
+          baselineVersionNumber: activeBaseline.versionNumber ?? 1,
+          sequenceNumber: state.scopeChangeRequests.length + 1,
+          receivedAtIso: candidate.approvedAtIso,
+          rawText: candidate.approvedValue,
+          analysedText: candidate.approvedValue,
+          redactedRemote: false,
+          comparisonMode: 'local',
+          model: null,
+          contentHash: computeScopeContentHash(candidate.approvedValue),
+          summaryNote: `Sent from Client Reply${replyRecord ? ` #${replyRecord.sequenceNumber}` : ''}.`,
+          sourceLabel: 'Client Replies',
+        };
+        const newChange: ScopeChangeRecord = {
+          id: `chg-cand-${candidate.id}`,
+          requestId: reqId,
+          projectId: state.projectId,
+          baselineId: activeBaseline.id,
+          baselineVersionNumber: activeBaseline.versionNumber ?? 1,
+          changeType: candidate.changeType === 'exclusion' ? 'REMOVED' : 'ADDED',
+          flags: ['requires_clarification'],
+          reviewStatus: 'pending',
+          targetTitle: proposal?.targetTitle ?? 'Potential new scope from client reply',
+          targetCategory: proposal?.targetCategory ?? 'Potential Scope',
+          targetKind: proposal?.targetKind ?? 'feature',
+          previousValue: candidate.previousValue,
+          proposedValue: candidate.approvedValue,
+          originalProposedValue: candidate.approvedValue,
+          proposedStatus: 'unclear',
+          proposedScope: candidate.changeType === 'exclusion' ? 'excluded' : 'included',
+          evidence:
+            proposal?.replyEvidence.map((ev) => ({
+              ...ev,
+              sourceType: 'reply' as const,
+              sourceId: candidate.replyId,
+            })) ?? [
+              {
+                quote: candidate.approvedValue,
+                start: 0,
+                end: candidate.approvedValue.length,
+                label: 'Approved reply item',
+                sourceType: 'reply',
+                sourceId: candidate.replyId,
+              },
+            ],
+          reason: `Forwarded from Client Replies (${candidate.changeType.replace(/_/g, ' ')}) for comparison against ${activeBaseline.label}.`,
+          affectedDeliverableIds: [],
+          affectedDeliverableTitles: [],
+          affectedDecisionIds: [],
+          affectedQuestionIds: [],
+          affectedResponsibilityOwners: [],
+          impactNotes: ['Forwarded from Client Replies — review budget, timeline, and acceptance criteria before accepting.'],
+          sourceCandidateId: candidate.id,
+          requiresBudgetReview: true,
+          requiresTimelineReview: true,
+          requiresAcceptanceReview: true,
+        };
+        return {
+          ...state,
+          scopeChangeCandidates: updatedCandidates,
+          scopeChangeRequests: [...state.scopeChangeRequests, newReq],
+          scopeChangeRecords: [...state.scopeChangeRecords, newChange],
+          activeScopeRequestId: reqId,
+          toast: {
+            id: `${Date.now()}`,
+            tone: 'success',
+            message: `Queued in Scope Changes against ${activeBaseline.label}.`,
+          },
+        };
+      }
+
+      return {
+        ...state,
+        scopeChangeCandidates: updatedCandidates,
+        scopeDraft: nextDraft,
+        toast: {
+          id: `${Date.now()}`,
+          tone: 'success',
+          message: 'Added to Scope Changes draft. Approve a baseline to compare it.',
+        },
+      };
+    }
+    /* -------------------------------------------------------------------- */
+    /*  Phase 3: Local Draft Recovery                                       */
+    /* -------------------------------------------------------------------- */
+    case 'SET_RECOVERY_ENABLED':
+      return {
+        ...state,
+        recoveryEnabled: action.enabled,
+        storageStatusError: action.enabled ? state.storageStatusError : null,
+      };
+    case 'SET_PENDING_RECOVERY_DRAFT':
+      return { ...state, pendingRecoveryDraft: action.meta };
+    case 'SET_LAST_SAVED_DRAFT':
+      return { ...state, lastSavedDraftInfo: action.meta };
+    case 'SET_STORAGE_ERROR':
+      return { ...state, storageStatusError: action.message };
+    case 'HYDRATE_SAVED_DRAFT': {
+      const p = action.payload;
+      return {
+        ...INITIAL_STATE,
+        projectId: p.projectId,
+        projectTitle: p.projectTitle,
+        originalMessage: p.originalMessage,
+        draftInput: p.draftInput,
+        analysisMode: p.analysisMode,
+        preferredMode: p.preferredMode,
+        domain: p.domain,
+        hasActiveAnalysis: p.hasActiveAnalysis,
+        findings: p.findings as unknown as Finding[],
+        tasks: p.tasks as unknown as TaskItem[],
+        questions: p.questions as unknown as ClarificationQuestion[],
+        briefSections: p.briefSections as unknown as BriefSection[],
+        clientReplies: p.clientReplies as unknown as ClientReplyRecord[],
+        replyProposals: p.replyProposals as unknown as ReplyProposal[],
+        scopeChangeCandidates: p.scopeChangeCandidates as unknown as ScopeChangeCandidate[],
+        approvedBaselines: (p.approvedBaselines as unknown as ApprovedScopeSnapshot[]).map(deepCloneBaseline),
+        activeBaselineId: p.activeBaselineId,
+        scopeChangeRequests: p.scopeChangeRequests as unknown as ScopeChangeRequestRecord[],
+        scopeChangeRecords: p.scopeChangeRecords as unknown as ScopeChangeRecord[],
+        activeScopeRequestId: p.activeScopeRequestId,
+        workingRevisionAppliedBaselineId: p.workingRevisionAppliedBaselineId,
+        questionSortMode: p.questionSortMode,
+        messagePreviewCustom: p.messagePreviewCustom,
+        messagePreviewEdited: p.messagePreviewEdited,
+        selectedExportSections: p.selectedExportSections
+          ? { ...DEFAULT_EXPORT_SECTIONS, ...(p.selectedExportSections as Partial<Record<ExportSectionKey, boolean>>) }
+          : { ...DEFAULT_EXPORT_SECTIONS },
+        privacyOptions: p.privacyOptions
+          ? { ...DEFAULT_PRIVACY, ...(p.privacyOptions as Partial<PrivacyOptions>) }
+          : { ...DEFAULT_PRIVACY },
+        recoveryEnabled: state.recoveryEnabled,
+        pendingRecoveryDraft: null,
+        lastSavedDraftInfo: extractDraftMetadata(p),
+        hasUnsavedChanges: false,
+        toast: {
+          id: `${Date.now()}`,
+          tone: 'success',
+          message: `Restored saved draft "${p.projectTitle}".`,
+        },
+      };
+    }
     default:
       return state;
   }
@@ -1177,6 +1751,15 @@ interface ProjectContextValue {
   runRemoteAnalysis: (text: string, sendRedacted: boolean) => Promise<boolean>;
   runLocalReplyAnalysis: (replyText: string, forceReanalyze?: boolean) => { ok: boolean; duplicateOf?: ClientReplyRecord; error?: string };
   runRemoteReplyAnalysis: (replyText: string, sendRedacted: boolean, forceReanalyze?: boolean) => Promise<{ ok: boolean; duplicateOf?: ClientReplyRecord; error?: string }>;
+  /* Phase 3: Approved Scope Change Comparison */
+  runLocalScopeComparison: (changeText: string, forceRecompare?: boolean) => { ok: boolean; duplicateOf?: ScopeChangeRequestRecord; error?: string };
+  runRemoteScopeComparison: (changeText: string, sendRedacted: boolean, forceRecompare?: boolean) => Promise<{ ok: boolean; duplicateOf?: ScopeChangeRequestRecord; error?: string }>;
+  /* Phase 3: Local Draft Recovery */
+  setRecoveryEnabled: (enabled: boolean) => void;
+  saveDraftNow: () => Promise<boolean>;
+  restorePendingDraft: () => Promise<boolean>;
+  clearSavedDraftNow: () => Promise<void>;
+  dismissPendingDraft: () => void;
   showToast: (message: string, tone?: ToastNotice['tone']) => void;
 }
 
@@ -1199,6 +1782,21 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       }
     });
     return () => controller.abort();
+  }, []);
+
+  // Load saved recovery preference and check for an existing local draft on mount (never silently overwrite!)
+  useEffect(() => {
+    const enabled = getDraftRecoveryPreference();
+    if (enabled) {
+      dispatch({ type: 'SET_RECOVERY_ENABLED', enabled: true });
+    }
+    void loadProjectDraft().then((res) => {
+      if (res.ok) {
+        dispatch({ type: 'SET_PENDING_RECOVERY_DRAFT', meta: extractDraftMetadata(res.data) });
+      } else if (res.reason === 'corrupted' || res.reason === 'schema_mismatch') {
+        dispatch({ type: 'SET_STORAGE_ERROR', message: res.message });
+      }
+    });
   }, []);
 
   const metrics = useMemo(() => computeMetrics(state.findings), [state.findings]);
@@ -1450,6 +2048,358 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     [state.clientReplies, state.projectId, state.domain, state.findings, state.privacyOptions, orderedQuestions, dependencyGraph]
   );
 
+  const buildDraftPayload = useCallback((): PersistedProjectDraftPayload => {
+    return {
+      schemaVersion: DRAFT_SCHEMA_VERSION,
+      savedAtIso: new Date().toISOString(),
+      projectId: state.projectId,
+      projectTitle: state.projectTitle,
+      originalMessage: state.originalMessage,
+      draftInput: state.draftInput,
+      analysisMode: state.analysisMode,
+      preferredMode: state.preferredMode,
+      domain: state.domain,
+      hasActiveAnalysis: state.hasActiveAnalysis,
+      findings: state.findings as unknown as Record<string, unknown>[],
+      tasks: state.tasks as unknown as Record<string, unknown>[],
+      questions: state.questions as unknown as Record<string, unknown>[],
+      briefSections: state.briefSections as unknown as Record<string, unknown>[],
+      clientReplies: state.clientReplies as unknown as Record<string, unknown>[],
+      replyProposals: state.replyProposals as unknown as Record<string, unknown>[],
+      scopeChangeCandidates: state.scopeChangeCandidates as unknown as Record<string, unknown>[],
+      approvedBaselines: state.approvedBaselines as unknown as Record<string, unknown>[],
+      activeBaselineId: state.activeBaselineId,
+      scopeChangeRequests: state.scopeChangeRequests as unknown as Record<string, unknown>[],
+      scopeChangeRecords: state.scopeChangeRecords as unknown as Record<string, unknown>[],
+      activeScopeRequestId: state.activeScopeRequestId,
+      workingRevisionAppliedBaselineId: state.workingRevisionAppliedBaselineId,
+      questionSortMode: state.questionSortMode,
+      messagePreviewCustom: state.messagePreviewCustom,
+      messagePreviewEdited: state.messagePreviewEdited,
+      selectedExportSections: state.selectedExportSections as Record<string, boolean>,
+      privacyOptions: state.privacyOptions as unknown as Record<string, unknown>,
+    };
+  }, [state]);
+
+  // Debounced auto-save ONLY when user explicitly opted in and no different saved draft is awaiting review
+  useEffect(() => {
+    if (!state.recoveryEnabled || !state.hasActiveAnalysis) return;
+    if (state.pendingRecoveryDraft && state.pendingRecoveryDraft.projectId !== state.projectId) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void saveProjectDraft(buildDraftPayload()).then((res) => {
+        if (res.ok) {
+          dispatch({ type: 'SET_LAST_SAVED_DRAFT', meta: res.data });
+          dispatch({ type: 'SET_STORAGE_ERROR', message: null });
+        } else {
+          dispatch({ type: 'SET_STORAGE_ERROR', message: res.message });
+        }
+      });
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [state.recoveryEnabled, state.hasActiveAnalysis, state.pendingRecoveryDraft, state.projectId, buildDraftPayload]);
+
+  const setRecoveryEnabled = useCallback((enabled: boolean) => {
+    setDraftRecoveryPreference(enabled);
+    dispatch({ type: 'SET_RECOVERY_ENABLED', enabled });
+    showToast(enabled ? 'Local draft recovery enabled (saved in this browser only)' : 'Local draft recovery paused', 'info');
+  }, [showToast]);
+
+  const saveDraftNow = useCallback(async (): Promise<boolean> => {
+    const res = await saveProjectDraft(buildDraftPayload());
+    if (res.ok) {
+      dispatch({ type: 'SET_LAST_SAVED_DRAFT', meta: res.data });
+      dispatch({ type: 'SET_PENDING_RECOVERY_DRAFT', meta: null });
+      dispatch({ type: 'SET_STORAGE_ERROR', message: null });
+      showToast('Project draft saved locally in your browser');
+      return true;
+    }
+    dispatch({ type: 'SET_STORAGE_ERROR', message: res.message });
+    showToast(res.message, 'warning');
+    return false;
+  }, [buildDraftPayload, showToast]);
+
+  const restorePendingDraft = useCallback(async (): Promise<boolean> => {
+    const res = await loadProjectDraft();
+    if (res.ok) {
+      dispatch({ type: 'HYDRATE_SAVED_DRAFT', payload: res.data });
+      return true;
+    }
+    dispatch({ type: 'SET_PENDING_RECOVERY_DRAFT', meta: null });
+    if (res.reason !== 'empty') {
+      dispatch({ type: 'SET_STORAGE_ERROR', message: res.message });
+      showToast(res.message, 'warning');
+    }
+    return false;
+  }, [showToast]);
+
+  const clearSavedDraftNow = useCallback(async (): Promise<void> => {
+    const res = await clearSavedProjectDraft();
+    dispatch({ type: 'SET_PENDING_RECOVERY_DRAFT', meta: null });
+    dispatch({ type: 'SET_LAST_SAVED_DRAFT', meta: null });
+    if (res.ok) {
+      dispatch({ type: 'SET_STORAGE_ERROR', message: null });
+      showToast('Cleared locally saved draft from this browser');
+    } else {
+      dispatch({ type: 'SET_STORAGE_ERROR', message: res.message });
+      showToast(res.message, 'warning');
+    }
+  }, [showToast]);
+
+  const dismissPendingDraft = useCallback(() => {
+    dispatch({ type: 'SET_PENDING_RECOVERY_DRAFT', meta: null });
+  }, []);
+
+  const runLocalScopeComparison = useCallback(
+    (
+      changeText: string,
+      forceRecompare = false
+    ): { ok: boolean; duplicateOf?: ScopeChangeRequestRecord; error?: string } => {
+      const baseline = state.approvedBaselines.find((b) => b.id === state.activeBaselineId) ?? null;
+      if (!baseline) {
+        const msg = 'Approve and freeze a scope baseline before comparing changes.';
+        dispatch({ type: 'SCOPE_COMPARE_ERROR', message: msg });
+        return { ok: false, error: msg };
+      }
+
+      const check = validateScopeChangeInput(changeText);
+      if (!check.ok) {
+        dispatch({ type: 'SCOPE_COMPARE_ERROR', message: check.error });
+        return { ok: false, error: check.error };
+      }
+
+      if (!forceRecompare) {
+        const dup = detectDuplicateScopeRequest(state.scopeChangeRequests, baseline.id, check.text);
+        if (dup) {
+          return { ok: false, duplicateOf: dup };
+        }
+      }
+
+      const reqId = makeScopeReqId();
+      const result = compareScopeLocal({
+        projectId: state.projectId,
+        requestId: reqId,
+        changeRequestText: check.text,
+        baseline,
+        dependencyGraph,
+        domain: state.domain,
+        includeUnchanged: true,
+      });
+
+      const request: ScopeChangeRequestRecord = {
+        id: reqId,
+        projectId: state.projectId,
+        baselineId: baseline.id,
+        baselineVersionNumber: baseline.versionNumber ?? 1,
+        sequenceNumber: state.scopeChangeRequests.filter((r) => r.baselineId === baseline.id).length + 1,
+        receivedAtIso: new Date().toISOString(),
+        rawText: check.text,
+        analysedText: check.text,
+        redactedRemote: false,
+        comparisonMode: 'local',
+        model: null,
+        contentHash: result.contentHash,
+        summaryNote: result.summaryNote,
+      };
+
+      dispatch({ type: 'ADD_SCOPE_COMPARISON', request, changes: result.changes, clearDraft: false });
+      return { ok: true };
+    },
+    [state.approvedBaselines, state.activeBaselineId, state.scopeChangeRequests, state.projectId, state.domain, dependencyGraph]
+  );
+
+  const runRemoteScopeComparison = useCallback(
+    async (
+      changeText: string,
+      sendRedacted: boolean,
+      forceRecompare = false
+    ): Promise<{ ok: boolean; duplicateOf?: ScopeChangeRequestRecord; error?: string }> => {
+      const baseline = state.approvedBaselines.find((b) => b.id === state.activeBaselineId) ?? null;
+      if (!baseline) {
+        const msg = 'Approve and freeze a scope baseline before comparing changes.';
+        dispatch({ type: 'SCOPE_COMPARE_ERROR', message: msg });
+        return { ok: false, error: msg };
+      }
+
+      const check = validateScopeChangeInput(changeText);
+      if (!check.ok) {
+        dispatch({ type: 'SCOPE_COMPARE_ERROR', message: check.error });
+        return { ok: false, error: check.error };
+      }
+
+      if (!forceRecompare) {
+        const dup = detectDuplicateScopeRequest(state.scopeChangeRequests, baseline.id, check.text);
+        if (dup) {
+          return { ok: false, duplicateOf: dup };
+        }
+      }
+
+      dispatch({ type: 'SCOPE_COMPARE_START' });
+
+      // Mask BOTH the existing approved baseline context AND the new change request before leaving the browser
+      const redactIfNeeded = (txt: string) =>
+        sendRedacted ? applyRedaction(txt, state.privacyOptions).redacted : txt;
+
+      const outgoingText = redactIfNeeded(check.text);
+      const outgoingFindings = baseline.findings.slice(0, 80).map((f) => ({
+        id: f.id,
+        title: redactIfNeeded(f.title),
+        category: f.category,
+        value: redactIfNeeded(f.value),
+        status: f.status,
+        scope: f.scope,
+        kind: f.kind,
+        owner: f.owner,
+      }));
+
+      try {
+        const res = await compareScopeRemote({
+          changeRequestText: outgoingText,
+          domain: baseline.domain,
+          baselineVersionNumber: baseline.versionNumber ?? 1,
+          baselineFindings: outgoingFindings,
+        });
+
+        const reqId = makeScopeReqId();
+        const baselineFindingIdsMatched = new Set<string>();
+        const aiChanges: ScopeChangeRecord[] = res.changes.map((c, idx) => {
+          if (c.targetFindingId) baselineFindingIdsMatched.add(c.targetFindingId);
+          return {
+            id: `chg-${reqId}-${idx + 1}`,
+            requestId: reqId,
+            projectId: state.projectId,
+            baselineId: baseline.id,
+            baselineVersionNumber: baseline.versionNumber ?? 1,
+            changeType: c.changeType,
+            flags: c.flags,
+            reviewStatus:
+              c.flags.includes('requires_clarification') ||
+              c.flags.includes('unclear') ||
+              c.flags.includes('conditional') ||
+              c.flags.includes('conflicting') ||
+              c.flags.includes('exclusion_reversal')
+                ? 'needs_clarification'
+                : 'pending',
+            targetFindingId: c.targetFindingId,
+            targetTitle: c.targetTitle,
+            targetCategory: c.targetCategory,
+            targetKind: c.targetKind,
+            proposedOwner: c.proposedOwner,
+            previousValue: c.previousValue,
+            previousStatus: c.previousStatus,
+            previousScope: c.previousScope,
+            proposedValue: c.proposedValue,
+            originalProposedValue: c.proposedValue,
+            proposedStatus: c.proposedStatus,
+            proposedScope: c.proposedScope,
+            evidence: c.evidence.map((ev) => ({
+              quote: ev.quote,
+              start: ev.start,
+              end: ev.end,
+              label: ev.label,
+              sourceType: 'change_request' as const,
+              sourceId: reqId,
+            })),
+            reason: c.reason,
+            affectedDeliverableIds: [],
+            affectedDeliverableTitles: [],
+            affectedDecisionIds: [],
+            affectedQuestionIds: [],
+            affectedResponsibilityOwners: c.proposedOwner ? [c.proposedOwner] : [],
+            impactNotes: c.isExclusionReversal
+              ? ['Reverses an explicit exclusion from the approved baseline — review commercial and timeline terms before accepting.']
+              : c.changeType === 'ADDED'
+              ? ['New scope outside the approved baseline — confirm effort, cost, and schedule separately.']
+              : [],
+            suggestedClarification: c.suggestedClarification,
+            isExclusionReversal: c.isExclusionReversal,
+            isConditional: c.isConditional,
+            isFuture: c.isFuture,
+            isConflict: c.isConflict,
+            isEquivalentWording: c.isEquivalentWording,
+            requiresBudgetReview: c.requiresBudgetReview,
+            requiresTimelineReview: c.requiresTimelineReview,
+            requiresAcceptanceReview: c.requiresAcceptanceReview,
+          };
+        });
+
+        // Omission != removal: keep every untouched baseline requirement as UNCHANGED with original baseline evidence
+        for (const f of baseline.findings) {
+          if (f.scope !== 'included' && f.scope !== 'excluded') continue;
+          if (baselineFindingIdsMatched.has(f.id)) continue;
+          aiChanges.push({
+            id: `chg-${reqId}-unc-${f.id}`,
+            requestId: reqId,
+            projectId: state.projectId,
+            baselineId: baseline.id,
+            baselineVersionNumber: baseline.versionNumber ?? 1,
+            changeType: 'UNCHANGED',
+            flags: [],
+            reviewStatus: 'pending',
+            targetFindingId: f.id,
+            targetTitle: f.title,
+            targetCategory: f.category,
+            targetKind: f.kind,
+            proposedOwner: f.owner,
+            previousValue: f.value,
+            previousStatus: f.status,
+            previousScope: f.scope,
+            proposedValue: f.value,
+            proposedStatus: f.status,
+            proposedScope: f.scope,
+            evidence: f.evidence.map((ev) => ({
+              ...ev,
+              sourceType: 'original' as const,
+              sourceId: baseline.projectId ?? state.projectId,
+            })),
+            reason: 'Not mentioned in the new request — omitted items remain unchanged in the approved baseline.',
+            affectedDeliverableIds: [],
+            affectedDeliverableTitles: [],
+            affectedDecisionIds: [],
+            affectedQuestionIds: [],
+            affectedResponsibilityOwners: [],
+            impactNotes: [],
+            requiresBudgetReview: false,
+            requiresTimelineReview: false,
+            requiresAcceptanceReview: false,
+          });
+        }
+
+        const counts = computeScopeChangeCounts(aiChanges);
+        const request: ScopeChangeRequestRecord = {
+          id: reqId,
+          projectId: state.projectId,
+          baselineId: baseline.id,
+          baselineVersionNumber: baseline.versionNumber ?? 1,
+          sequenceNumber: state.scopeChangeRequests.filter((r) => r.baselineId === baseline.id).length + 1,
+          receivedAtIso: new Date().toISOString(),
+          rawText: check.text,
+          analysedText: outgoingText,
+          redactedRemote: sendRedacted,
+          comparisonMode: 'ai',
+          model: res.model,
+          contentHash: computeScopeContentHash(check.text),
+          summaryNote:
+            res.summaryNote ??
+            `Compared with Gemini AI: ${counts.added} added, ${counts.modified} modified, ${counts.removed} removed, ${counts.unchanged} unchanged.`,
+          verificationSummary: res.verificationSummary,
+        };
+
+        dispatch({ type: 'ADD_SCOPE_COMPARISON', request, changes: aiChanges, clearDraft: false });
+        return { ok: true };
+      } catch (err) {
+        const msg =
+          err instanceof RemoteAnalysisError
+            ? err.message
+            : 'Unable to compare scope with Gemini AI. Your message is preserved—you can continue with Local Scope Comparison.';
+        dispatch({ type: 'SCOPE_COMPARE_ERROR', message: msg });
+        return { ok: false, error: msg };
+      }
+    },
+    [state.approvedBaselines, state.activeBaselineId, state.scopeChangeRequests, state.projectId, state.privacyOptions]
+  );
+
   const value = useMemo<ProjectContextValue>(
     () => ({
       state,
@@ -1466,6 +2416,13 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       runRemoteAnalysis,
       runLocalReplyAnalysis,
       runRemoteReplyAnalysis,
+      runLocalScopeComparison,
+      runRemoteScopeComparison,
+      setRecoveryEnabled,
+      saveDraftNow,
+      restorePendingDraft,
+      clearSavedDraftNow,
+      dismissPendingDraft,
       showToast,
     }),
     [
@@ -1481,6 +2438,13 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       runRemoteAnalysis,
       runLocalReplyAnalysis,
       runRemoteReplyAnalysis,
+      runLocalScopeComparison,
+      runRemoteScopeComparison,
+      setRecoveryEnabled,
+      saveDraftNow,
+      restorePendingDraft,
+      clearSavedDraftNow,
+      dismissPendingDraft,
       showToast,
     ]
   );

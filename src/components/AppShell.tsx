@@ -5,6 +5,7 @@ import {
   Download,
   FileInput,
   FileText,
+  GitCompare,
   HelpCircle,
   LayoutList,
   MessageSquareMore,
@@ -40,6 +41,7 @@ const NAV_ITEMS = [
   { to: '/checklist', label: 'Deliverables', short: 'Checklist', icon: CheckSquare },
   { to: '/questions', label: 'Client Questions', short: 'Questions', icon: MessageSquareMore },
   { to: '/replies', label: 'Client Replies', short: 'Replies', icon: MessageSquareReply },
+  { to: '/scope-changes', label: 'Scope Changes', short: 'Scope', icon: GitCompare },
   { to: '/export', label: 'Export', short: 'Export', icon: Download },
 ];
 
@@ -274,7 +276,7 @@ export function AppShell({ children, pageTitle }: AppShellProps) {
             aria-expanded={moreOpen}
             aria-label="More navigation options"
             className={`flex flex-col items-center justify-center gap-1 min-h-[44px] text-[11px] font-medium transition-colors ${
-              ['/dependencies', '/checklist', '/replies', '/evidence', '/export', '/privacy'].includes(location.pathname)
+              ['/dependencies', '/checklist', '/replies', '/scope-changes', '/evidence', '/export', '/privacy'].includes(location.pathname)
                 ? 'text-[#2E5D2C] dark:text-[#8FCF6A]'
                 : 'text-[#556E52] dark:text-[#C7E9A5]/70'
             }`}
@@ -311,6 +313,7 @@ export function AppShell({ children, pageTitle }: AppShellProps) {
             <div className="space-y-1">
               {[
                 { to: '/replies', label: 'Client Replies', icon: MessageSquareReply },
+                { to: '/scope-changes', label: 'Scope Changes', icon: GitCompare },
                 { to: '/dependencies', label: 'Decision Dependencies', icon: Network },
                 { to: '/checklist', label: 'Deliverables Checklist', icon: CheckSquare },
                 { to: '/evidence', label: 'Evidence & Conflicts', icon: SearchCheck },

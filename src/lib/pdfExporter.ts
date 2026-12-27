@@ -1,5 +1,6 @@
-import type { Content, TDocumentDefinitions } from 'pdfmake/interfaces';
+import type { Content, TableCell, TDocumentDefinitions } from 'pdfmake/interfaces';
 import type { DocumentModel } from './exportModel';
+import type { ScopeExportReportModel } from './scopeComparison';
 import { slugifyFilename } from './exportModel';
 
 let pdfMakeReady: Promise<typeof import('pdfmake/build/pdfmake')> | null = null;
@@ -287,3 +288,221 @@ export function downloadTextFile(content: string, title: string, ext: 'md' | 'tx
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   return filename;
 }
+
+export function buildScopeReportPdfDefinition(report: ScopeExportReportModel): TDocumentDefinitions {
+  const content: Content[] = [];
+
+  content.push({
+    columns: [
+      {
+        stack: [
+          {
+            text: report.isDraft ? 'HAROFREE SCOPE CHANGE REPORT · DRAFT' : 'HAROFREE SCOPE CHANGE REPORT',
+            style: 'kicker',
+          },
+          { text: safeWrap(report.title), style: 'docTitle' },
+        ],
+        width: '*',
+      },
+      {
+        stack: [
+          { text: `Baseline: ${report.baselineVersionLabel}`, style: 'metaRight' },
+          { text: report.isDraft ? 'Status: Draft comparison' : 'Status: Approved revision', style: 'metaRight' },
+          { text: report.comparisonModeLabel, style: 'metaRight' },
+        ],
+        width: 'auto',
+      },
+    ],
+    columnGap: 16,
+    margin: [0, 0, 0, 12],
+  });
+
+  if (report.isDraft) {
+    content.push({
+      table: {
+        widths: ['*'],
+        body: [[{
+          text: 'DRAFT REPORT — Changes below are NOT yet approved as a new baseline version. HaroFree does not imply client digital signature or legal acceptance.',
+          fontSize: 8.5,
+          color: '#926000',
+          margin: [8, 5, 8, 5],
+        }]],
+      },
+      layout: {
+        fillColor: () => '#FFF4D8',
+        hLineColor: () => '#F6DF9C',
+        vLineColor: () => '#F6DF9C',
+      },
+      margin: [0, 0, 0, 14],
+    });
+  }
+
+  // Summary row
+  content.push({
+    table: {
+      widths: ['*', '*', '*', '*', '*'],
+      body: [
+        [
+          { text: 'Added', style: 'tableHeader', alignment: 'center' },
+          { text: 'Modified', style: 'tableHeader', alignment: 'center' },
+          { text: 'Removed', style: 'tableHeader', alignment: 'center' },
+          { text: 'Unchanged', style: 'tableHeader', alignment: 'center' },
+          { text: 'Clarification', style: 'tableHeader', alignment: 'center' },
+        ],
+        [
+          { text: String(report.counts.added), style: 'summaryNum', alignment: 'center' },
+          { text: String(report.counts.modified), style: 'summaryNum', alignment: 'center' },
+          { text: String(report.counts.removed), style: 'summaryNum', alignment: 'center' },
+          { text: String(report.counts.unchanged), style: 'summaryNum', alignment: 'center' },
+          { text: String(report.counts.needsClarification), style: 'summaryNum', alignment: 'center' },
+        ],
+      ],
+    },
+    layout: {
+      fillColor: (row: number) => (row === 0 ? '#F3FBE6' : null),
+      hLineColor: () => '#DCE8D0',
+      vLineColor: () => '#DCE8D0',
+    },
+    margin: [0, 0, 0, 14],
+  });
+
+  const pushChangeTable = (heading: string, items: ScopeExportReportModel['added']) => {
+    if (items.length === 0) return;
+    content.push({ text: heading, style: 'sectionTitle' });
+    const body: TableCell[][] = [
+      [
+        { text: 'Requirement', style: 'tableHeader' },
+        { text: 'Previous baseline', style: 'tableHeader' },
+        { text: 'Proposed / Notes', style: 'tableHeader' },
+        { text: 'Review', style: 'tableHeader' },
+      ],
+      ...items.map((c): TableCell[] => [
+        { text: safeWrap(c.targetTitle), style: 'tableCell', bold: true },
+        { text: safeWrap(c.previousValue ?? 'Not in baseline'), style: 'tableCell' },
+        {
+          stack: [
+            { text: safeWrap(c.proposedValue ?? '—'), style: 'tableCell' },
+            { text: safeWrap(c.reason), fontSize: 8, color: '#556E52', margin: [0, 2, 0, 0] },
+          ],
+        },
+        { text: c.reviewStatus.replace(/_/g, ' '), style: 'tableCell' },
+      ]),
+    ];
+    content.push({
+      table: {
+        headerRows: 1,
+        widths: [110, '*', '*', 70],
+        dontBreakRows: true,
+        body,
+      },
+      layout: {
+        fillColor: (row: number) => (row === 0 ? '#F3FBE6' : null),
+        hLineColor: () => '#DCE8D0',
+        vLineColor: () => '#DCE8D0',
+        paddingTop: () => 5,
+        paddingBottom: () => 5,
+      },
+      margin: [0, 0, 0, 14],
+    });
+  };
+
+  pushChangeTable('1. Added Scope', report.added);
+  pushChangeTable('2. Modified Scope', report.modified);
+  pushChangeTable('3. Removed Scope', report.removed);
+
+  if (report.impactSummary.length > 0) {
+    content.push({ text: 'System-Derived Impact Summary (Guidance Only)', style: 'sectionTitle' });
+    content.push({
+      ul: report.impactSummary.map((n) => ({ text: safeWrap(n), style: 'body', margin: [0, 0, 0, 3] })),
+      margin: [0, 0, 0, 12],
+    });
+  }
+
+  if (report.clarificationQuestions.length > 0) {
+    content.push({ text: 'Suggested Client Clarification Questions', style: 'sectionTitle' });
+    content.push({
+      ol: report.clarificationQuestions.map((q) => ({ text: safeWrap(q), style: 'body', margin: [0, 0, 0, 3] })),
+      margin: [0, 0, 0, 12],
+    });
+  }
+
+  if (report.unchanged.length > 0) {
+    content.push({ text: 'Unchanged Baseline Scope', style: 'sectionTitle' });
+    content.push({
+      ul: report.unchanged.map((c) => ({
+        text: `${safeWrap(c.targetTitle)}: ${safeWrap(c.previousValue ?? c.proposedValue ?? 'Unchanged')}`,
+        style: 'mutedBody',
+        margin: [0, 0, 0, 2],
+      })),
+      margin: [0, 0, 0, 12],
+    });
+  }
+
+  if (report.includeConfidentialSource && report.changeRequestSourceText) {
+    content.push({ text: 'Appendix: Change Request Source Text', style: 'sectionTitle' });
+    content.push({
+      table: {
+        widths: ['*'],
+        body: [[{ text: safeWrap(report.changeRequestSourceText), style: 'evidenceBox', margin: [6, 6, 6, 6] }]],
+      },
+      layout: {
+        fillColor: () => '#F8FBF4',
+        hLineColor: () => '#DCE8D0',
+        vLineColor: () => '#DCE8D0',
+      },
+      margin: [0, 0, 0, 12],
+    });
+  }
+
+  return {
+    pageSize: 'A4',
+    pageMargins: [40, 40, 40, 52],
+    info: {
+      title: `${report.title} - Scope Change Report`,
+      author: 'HaroFree',
+      subject: 'Approved scope change comparison report',
+    },
+    content,
+    footer: (currentPage: number, pageCount: number) => ({
+      columns: [
+        { text: 'HaroFree Scope Change Report · Approval record only, not a legal contract', style: 'footerText', alignment: 'left' },
+        { text: `Page ${currentPage} of ${pageCount}`, style: 'footerText', alignment: 'right' },
+      ],
+      margin: [40, 16, 40, 0],
+    }),
+    styles: {
+      kicker: { fontSize: 9, bold: true, color: '#2E5D2C', margin: [0, 0, 0, 4] },
+      docTitle: { fontSize: 20, bold: true, color: '#1B3B1A' },
+      metaRight: { fontSize: 8.5, color: '#3D573B', alignment: 'right', margin: [0, 0, 0, 2] },
+      sectionTitle: { fontSize: 12, bold: true, color: '#1B3B1A', margin: [0, 8, 0, 5] },
+      summaryNum: { fontSize: 14, bold: true, color: '#1B3B1A', margin: [0, 3, 0, 3] },
+      body: { fontSize: 9.5, color: '#1B3B1A', lineHeight: 1.38 },
+      mutedBody: { fontSize: 9, color: '#556E52', lineHeight: 1.35 },
+      tableHeader: { fontSize: 8.5, bold: true, color: '#1B3B1A' },
+      tableCell: { fontSize: 8.5, color: '#1B3B1A', lineHeight: 1.35 },
+      evidenceBox: { fontSize: 8, color: '#3D573B', lineHeight: 1.38 },
+      footerText: { fontSize: 7.5, color: '#556E52' },
+    },
+    defaultStyle: {
+      font: 'Roboto',
+    },
+  };
+}
+
+export async function downloadScopeReportPdf(report: ScopeExportReportModel): Promise<string> {
+  const pdfMake = await getPdfMake();
+  const def = buildScopeReportPdfDefinition(report);
+  const filename = slugifyFilename(`${report.title}-scope-change-report`, 'pdf');
+  const created = pdfMake.createPdf(def);
+  const blob = await created.getBlob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return filename;
+}
+
