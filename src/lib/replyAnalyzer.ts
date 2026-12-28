@@ -8,6 +8,12 @@ import type {
   TaskOwner,
 } from '../types/harofree.ts';
 import { computeReplyContentHash } from './replyValidation.ts';
+import {
+  classifyClauseIntent,
+  extractMonetaryMentions,
+  formatCurrencyAmount,
+  selectProjectBudgetMentions,
+} from './semantics.ts';
 
 export const SAMPLE_CLIENT_REPLY = `1. Please build 5 pages: Home, About, Services, Gallery and Contact.
 2. We need the site live by 30 June 2026.
@@ -62,7 +68,7 @@ const FUTURE_RE =
   /\b(in\s+the\s+future|next\s+year|maybe\s+(?:we\s+can\s+)?add|maybe\s+later|phase\s*2|version\s*2|v2\b|next\s+version|later\s+on|eventually|someday|might\s+add|down\s+the\s+line|future\s+enhancement|future\s+scope)\b/i;
 
 const NEGATION_PAYMENT_RE =
-  /\b(?:do\s+not|don['’]?t|no|skip|exclude|without|not)\s+(?:need|want|require|include|any|online)?\s*(?:online\s+)?(?:payments?|razorpay|stripe|paypal|upi|payment\s+gateway|checkout)\b|\b(?:no\s+online\s+payments?|no\s+payment\s+gateway|skip\s+payments?|payments?\s+(?:not\s+needed|not\s+required|excluded|later\s+only))\b/i;
+  /\b(?:do\s+not|don['’]?t|no|skip|exclude|without|not)\s+(?:need|want|require|include|allow|accept|any|online)?\s*(?:online\s+)?(?:payments?|razorpay|stripe|paypal|upi|payment\s+gateway|checkout)\b|\b(?:no\s+online\s+payments?|no\s+payment\s+gateway|skip\s+payments?|payments?\s+(?:not\s+needed|not\s+required|excluded|later\s+only))\b/i;
 
 const POSITIVE_PAYMENT_RE =
   /\b(?:need|want|include|add|enable|accept|integrate|use|require)\s+(?:online\s+)?(?:payments?|razorpay|stripe|paypal|upi|payment\s+gateway|checkout)\b/i;
@@ -233,6 +239,21 @@ function extractNamedPages(text: string): string[] {
 }
 
 function normalizeCurrencyAmount(text: string): { display: string; numeric: number | null } | null {
+  const mentions = extractMonetaryMentions(text);
+  const budgets = selectProjectBudgetMentions(mentions);
+  if (budgets.length > 0) {
+    const revised = budgets.filter((mm) => mm.role === 'revised_budget');
+    const chosen = revised[revised.length - 1] ?? budgets[budgets.length - 1];
+    if (chosen.role === 'ambiguous_range') {
+      return { display: chosen.raw, numeric: null };
+    }
+    return {
+      display: formatCurrencyAmount(chosen.symbol, chosen.amount),
+      numeric: chosen.amount,
+    };
+  }
+  const hasNonBudgetOnly = mentions.length > 0 && mentions.every((mm) => mm.role !== 'unknown');
+  if (hasNonBudgetOnly) return null;
   const m = CURRENCY_RE.exec(text);
   if (!m) return null;
   const full = m[0].trim();
@@ -467,7 +488,8 @@ export function analyseReplyLocal(input: AnalyzeReplyLocalInput): AnalyzeReplyLo
     }
 
     // 2. Online payments & explicit exclusions / contradictions
-    if (NEGATION_PAYMENT_RE.test(t)) {
+    const clauseIntent = classifyClauseIntent(t);
+    if (NEGATION_PAYMENT_RE.test(t) && !clauseIntent.isNegatedRemove && !(clauseIntent.isRetain && !clauseIntent.isRemove)) {
       const payFinding = findFinding(
         findings,
         (f) => f.id.includes('payment') || /\b(payment|razorpay|stripe|paypal|upi|checkout|gateway)\b/i.test(`${f.title} ${f.value}`)
@@ -506,7 +528,7 @@ export function analyseReplyLocal(input: AnalyzeReplyLocalInput): AnalyzeReplyLo
       continue;
     }
 
-    if (POSITIVE_PAYMENT_RE.test(t)) {
+    if (POSITIVE_PAYMENT_RE.test(t) && !clauseIntent.isNegatedAdd) {
       const payFinding = findFinding(
         findings,
         (f) => f.id.includes('payment') || /\b(payment|razorpay|stripe|paypal|upi|checkout|gateway)\b/i.test(`${f.title} ${f.value}`)

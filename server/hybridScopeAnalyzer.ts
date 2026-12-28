@@ -2,10 +2,46 @@ import type { ApprovedScopeSnapshot, Finding, ScopeChangeFlag, ScopeChangeType }
 import type { ValidatedCompareScopeRequest, ValidatedCompareScopeResponse } from '../src/lib/schema.ts';
 import { compareScopeLocal } from '../src/lib/scopeComparison.ts';
 import { normalizeScopeText, verifyScopeEvidenceSpan } from '../src/lib/scopeValidation.ts';
+import { classifyClauseIntent } from '../src/lib/semantics.ts';
 import { GEMINI_MODEL, type GeminiRawScopeComparison } from './geminiClient.ts';
 
-const CONDITIONAL_TEXT_RE = /\b(if\s+(?:possible|needed|necessary|we\s+can|budget\s+allows|time\s+allows|cost\s+is|price\s+is|it\s+costs|under\s+[₹$£€]|within\s+budget|affordable)|depending\s+on|subject\s+to|provided\s+that|only\s+if)\b/i;
-const FUTURE_TEXT_RE = /\b(maybe\s+(?:later|in\s+the\s+future|next\s+phase)|later\s+on|phase\s*2|phase\s*two|version\s*2|v2\b|next\s+phase|future\s+(?:enhancement|phase|update)|eventually|down\s+the\s+road)\b/i;
+const CONDITIONAL_TEXT_RE = /\b(if\s+(?:possible|needed|necessary|we\s+can|budget\s+(?:allows|permits)|time\s+(?:allows|permits)|cost\s+is|price\s+is|it\s+costs|under\s+[₹$£€]|less\s+than|below|within\s+budget|affordable)|depending\s+on|subject\s+to|provided\s+that|only\s+if)\b/i;
+const FUTURE_TEXT_RE = /\b(maybe\s+(?:later|in\s+the\s+future|next\s+phase|next\s+year)|later\s+on|next\s+year|phase\s*2|phase\s*two|version\s*2|v2\b|next\s+phase|next\s+release|future\s+(?:enhancement|phase|update|release)|eventually|down\s+the\s+road|in\s+the\s+future)\b/i;
+const SPECIFIC_PAYMENT_RE = /\b(razorpay|stripe|paypal|upi)\b/i;
+const GENERIC_PAYMENT_RE = /^(?:online\s+payments?|payment\s+gateway|payments?)$/i;
+
+const TOPIC_SYNONYMS: Record<string, string[]> = {
+  gallery: ['gallery', 'galleries', 'photos', 'images', 'portfolio', 'media'],
+  contact: ['contact', 'enquiry', 'inquiry', 'form', 'feedback'],
+  budget: ['budget', 'cost', 'price', 'pricing', 'spend', 'cap', 'limit', 'fee', 'rs', 'inr', 'usd', 'gbp', 'eur', '₹', '$', '£', '€', 'lakh', 'thousand'],
+  page: ['page', 'pages', 'sitemap', 'navigation', 'nav', 'section'],
+  timeline: ['timeline', 'deadline', 'launch', 'date', 'schedule', 'delivery', 'asap', 'month', 'week', 'june', 'july', 'august', 'september', 'october', 'november', 'december', 'january', 'february', 'march', 'april', 'may'],
+  payment: ['payment', 'payments', 'pay', 'checkout', 'razorpay', 'stripe', 'paypal', 'upi', 'gateway', 'billing'],
+  admin: ['admin', 'dashboard', 'cms', 'backoffice', 'panel', 'manage'],
+  chatbot: ['chatbot', 'chat', 'bot', 'assistant'],
+  mobile: ['mobile', 'ios', 'android', 'app'],
+  blog: ['blog', 'article', 'articles', 'news', 'posts'],
+  faq: ['faq', 'faqs', 'questions', 'help'],
+  login: ['login', 'signin', 'signup', 'auth', 'authentication', 'account', 'accounts', 'register'],
+};
+
+function hasTopicalOverlapWithFinding(quotesText: string, finding: Finding): boolean {
+  const qLow = quotesText.toLowerCase();
+  const fLow = `${finding.title} ${finding.value} ${finding.category}`.toLowerCase();
+
+  // Check synonym clusters shared by both quote and baseline finding
+  for (const words of Object.values(TOPIC_SYNONYMS)) {
+    const qHit = words.some((w) => (w.length <= 2 ? qLow.includes(w) : new RegExp(`\\b${w}\\b`, 'i').test(qLow)));
+    const fHit = words.some((w) => (w.length <= 2 ? fLow.includes(w) : new RegExp(`\\b${w}\\b`, 'i').test(fLow)));
+    if (qHit && fHit) return true;
+  }
+
+  // Fallback: shared meaningful content token (length >= 4)
+  const stopWords = new Set(['with', 'from', 'that', 'this', 'have', 'will', 'your', 'about', 'need', 'want', 'should', 'must', 'make', 'website', 'site', 'feature', 'included', 'excluded', 'confirmed', 'unclear', 'pending', 'client', 'developer', 'project', 'scope', 'constraint', 'requirement', 'functional', 'commercial']);
+  const qTokens = qLow.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((t) => t.length >= 4 && !stopWords.has(t));
+  const fTokens = fLow.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((t) => t.length >= 4 && !stopWords.has(t));
+  return qTokens.some((qt) => fTokens.some((ft) => ft === qt || ft.startsWith(qt.slice(0, 4)) || qt.startsWith(ft.slice(0, 4))));
+}
 
 function buildSyntheticBaseline(req: ValidatedCompareScopeRequest): ApprovedScopeSnapshot {
   const findings: Finding[] = req.baselineFindings.map((f) => ({
@@ -68,21 +104,70 @@ export function runHybridScopeComparison(
     }
 
     const joinedQuotes = spans.map((s) => s.quote).join(' ');
-    const targetFinding = g.targetFindingId ? baselineById.get(g.targetFindingId) : undefined;
+    const rawTargetFinding = g.targetFindingId ? baselineById.get(g.targetFindingId) : undefined;
+    // Reject hallucinated bindings where Gemini targets a completely unrelated baseline item
+    // (e.g., binding "Add online payments..." to "Product gallery").
+    if (rawTargetFinding && !hasTopicalOverlapWithFinding(joinedQuotes, rawTargetFinding)) {
+      droppedQuoteCount++;
+      continue;
+    }
+    const targetFinding = rawTargetFinding;
     const flags = new Set<ScopeChangeFlag>(g.flags);
+    const quoteIntent = classifyClauseIntent(joinedQuotes);
 
     let changeType: ScopeChangeType = g.changeType;
     let proposedStatus = g.proposedStatus;
     let proposedScope = g.proposedScope;
+    let proposedValue = g.proposedValue;
+    let targetKind = targetFinding?.kind ?? g.targetKind;
+    let targetCategory = targetFinding?.category ?? g.targetCategory;
     let isExclusionReversal = g.isExclusionReversal;
-    let isConditional = g.isConditional || CONDITIONAL_TEXT_RE.test(joinedQuotes);
-    let isFuture = g.isFuture || FUTURE_TEXT_RE.test(joinedQuotes);
+    let isConditional = g.isConditional || quoteIntent.isConditional || CONDITIONAL_TEXT_RE.test(joinedQuotes);
+    let isFuture = g.isFuture || quoteIntent.isFuture || FUTURE_TEXT_RE.test(joinedQuotes);
     const isConflict = g.isConflict || flags.has('conflicting');
+
+    // Enforce contextual negation / retention guardrails on Gemini outputs
+    if (!isConflict) {
+      if (
+        (quoteIntent.isNegatedRemove || (quoteIntent.isRetain && !quoteIntent.isRemove)) &&
+        changeType === 'REMOVED'
+      ) {
+        changeType = 'UNCHANGED';
+        proposedScope = targetFinding?.scope ?? 'included';
+        proposedStatus = targetFinding?.status ?? 'confirmed';
+        proposedValue = targetFinding?.value ?? g.proposedValue;
+      } else if (
+        quoteIntent.isNegatedBudgetChange &&
+        (targetKind === 'budget' || /budget/i.test(g.targetTitle)) &&
+        changeType === 'MODIFIED'
+      ) {
+        changeType = 'UNCHANGED';
+        proposedScope = targetFinding?.scope ?? 'included';
+        proposedStatus = targetFinding?.status ?? 'confirmed';
+        proposedValue = targetFinding?.value ?? g.proposedValue;
+      } else if (
+        quoteIntent.isNegatedAdd &&
+        !quoteIntent.isRemove &&
+        !quoteIntent.isRetain &&
+        changeType === 'ADDED' &&
+        proposedScope === 'included'
+      ) {
+        changeType = 'UNCHANGED';
+        proposedScope = 'excluded';
+        proposedStatus = 'confirmed';
+        targetKind = 'exclusion';
+        targetCategory = 'Explicit Exclusion';
+        proposedValue = `Excluded — do not add ${g.targetTitle}`;
+        flags.add('requires_clarification');
+      }
+    }
 
     // Enforce exclusion reversal guardrail
     if (
       targetFinding &&
       targetFinding.scope === 'excluded' &&
+      !quoteIntent.isNegatedAdd &&
+      !quoteIntent.isRetain &&
       (changeType === 'ADDED' || changeType === 'MODIFIED') &&
       proposedScope === 'included'
     ) {
@@ -93,7 +178,7 @@ export function runHybridScopeComparison(
     }
 
     // Never auto-confirm conditional or future statements as active deliverables
-    if (isConditional) {
+    if (isConditional && changeType !== 'UNCHANGED') {
       flags.add('conditional');
       flags.add('requires_clarification');
       proposedStatus = 'unclear';
@@ -101,13 +186,28 @@ export function runHybridScopeComparison(
         proposedScope = 'optional';
       }
     }
-    if (isFuture) {
+    if (isFuture && changeType !== 'UNCHANGED') {
       flags.add('future');
       flags.add('requires_clarification');
       proposedStatus = 'unclear';
       if (changeType === 'ADDED') {
         proposedScope = 'future';
       }
+    }
+    // Explicit "now" without conditional/future/negation must not be downgraded to optional
+    if (
+      !isConflict &&
+      !isConditional &&
+      !isFuture &&
+      !quoteIntent.isNegatedAdd &&
+      quoteIntent.isExplicitNow &&
+      changeType === 'ADDED' &&
+      proposedScope === 'optional'
+    ) {
+      proposedScope = 'included';
+      proposedStatus = 'confirmed';
+      flags.delete('future');
+      flags.delete('conditional');
     }
 
     // Never treat unquoted omission as removal (quote already verified above)
@@ -117,13 +217,13 @@ export function runHybridScopeComparison(
       flags: Array.from(flags),
       targetFindingId: targetFinding?.id,
       targetTitle: targetFinding?.title ?? g.targetTitle,
-      targetCategory: targetFinding?.category ?? g.targetCategory,
-      targetKind: targetFinding?.kind ?? g.targetKind,
+      targetCategory,
+      targetKind,
       proposedOwner: g.proposedOwner,
       previousValue: targetFinding?.value,
       previousStatus: targetFinding?.status,
       previousScope: targetFinding?.scope,
-      proposedValue: g.proposedValue,
+      proposedValue,
       proposedStatus,
       proposedScope,
       evidence: spans,
@@ -138,6 +238,27 @@ export function runHybridScopeComparison(
       requiresTimelineReview: changeType === 'ADDED' || isExclusionReversal || changeType === 'MODIFIED',
       requiresAcceptanceReview: changeType !== 'UNCHANGED',
     });
+  }
+
+  // Deduplicate generic "Online payments" / "Payment gateway" if a specific provider (Razorpay/Stripe/PayPal/UPI)
+  // exists on the same changeType & overlapping quote span
+  const specificPaymentQuotes = verifiedChanges
+    .filter((c) => c.changeType === 'ADDED' && SPECIFIC_PAYMENT_RE.test(`${c.targetTitle} ${c.proposedValue ?? ''}`))
+    .flatMap((c) => c.evidence.map((e) => normalizeScopeText(e.quote)));
+  if (specificPaymentQuotes.length > 0) {
+    for (let idx = verifiedChanges.length - 1; idx >= 0; idx--) {
+      const c = verifiedChanges[idx];
+      if (c.changeType !== 'ADDED') continue;
+      if (GENERIC_PAYMENT_RE.test(c.targetTitle.trim()) && !SPECIFIC_PAYMENT_RE.test(c.targetTitle)) {
+        const sharesQuote = c.evidence.some((e) => {
+          const n = normalizeScopeText(e.quote);
+          return specificPaymentQuotes.some((sq) => sq === n || sq.includes(n) || n.includes(sq));
+        });
+        if (sharesQuote) {
+          verifiedChanges.splice(idx, 1);
+        }
+      }
+    }
   }
 
   // Run deterministic local engine and merge any missed critical changes
@@ -156,13 +277,48 @@ export function runHybridScopeComparison(
 
   const hasSimilarChange = (l: (typeof localResult.changes)[number]) => {
     const lNorm = normalizeScopeText(l.targetTitle);
+    const lIsSpecificPay = SPECIFIC_PAYMENT_RE.test(l.targetTitle);
+    const lIsGenericPay = GENERIC_PAYMENT_RE.test(l.targetTitle.trim());
     const lTokens = new Set(lNorm.split(/\s+/).filter((t) => t.length >= 3));
     return verifiedChanges.some((v) => {
+      // Never suppress a local conflict with a non-conflict Gemini record
+      if (l.isConflict && !v.isConflict) return false;
       if (l.targetFindingId && v.targetFindingId === l.targetFindingId && (v.changeType === l.changeType || v.isConflict === l.isConflict)) {
         return true;
       }
       const vNorm = normalizeScopeText(v.targetTitle);
       if (vNorm === lNorm) return true;
+      // Avoid merging generic "Online payments" if Gemini already extracted a specific provider on same quote
+      if (lIsGenericPay && SPECIFIC_PAYMENT_RE.test(v.targetTitle) && v.changeType === l.changeType) {
+        const sharesQuote = l.evidence.some((le) =>
+          v.evidence.some((ve) => {
+            const a = normalizeScopeText(le.quote);
+            const b = normalizeScopeText(ve.quote);
+            return a === b || a.includes(b) || b.includes(a);
+          })
+        );
+        if (sharesQuote) return true;
+      }
+      // Never suppress a second distinct payment provider (e.g. Razorpay vs Stripe)
+      if (lIsSpecificPay) {
+        const lProv = l.targetTitle.match(SPECIFIC_PAYMENT_RE)?.[0].toLowerCase();
+        const vText = `${v.targetTitle} ${v.proposedValue ?? ''}`;
+        if (SPECIFIC_PAYMENT_RE.test(vText)) {
+          const vProv = vText.match(SPECIFIC_PAYMENT_RE)?.[0].toLowerCase();
+          if (lProv && vProv && lProv !== vProv) return false;
+          // Same specific provider already covered by Gemini on an overlapping quote (even if Gemini used MODIFIED: Online payments)
+          if (lProv && vProv && lProv === vProv) {
+            const sharesQuote = l.evidence.some((le) =>
+              v.evidence.some((ve) => {
+                const a = normalizeScopeText(le.quote);
+                const b = normalizeScopeText(ve.quote);
+                return a === b || a.includes(b) || b.includes(a);
+              })
+            );
+            if (sharesQuote) return true;
+          }
+        }
+      }
       if (
         v.changeType === l.changeType &&
         Boolean(v.isFuture) === Boolean(l.isFuture) &&
@@ -197,6 +353,27 @@ export function runHybridScopeComparison(
     const key = `${l.changeType}:${l.targetFindingId ?? normalizeScopeText(l.targetTitle)}`;
 
     if (!existingKeys.has(key) && !hasSimilarChange(l)) {
+      // If local detected a conflict, remove conflicting non-conflict Gemini ADDED/REMOVED items for the same target
+      if (l.isConflict) {
+        const lBaseTopic = l.targetTitle
+          .toLowerCase()
+          .replace(/\b(contradiction|correction|confirm|final|choice|conflict|in|change|request)\b/g, '')
+          .trim();
+        for (let idx = verifiedChanges.length - 1; idx >= 0; idx--) {
+          const v = verifiedChanges[idx];
+          if (v.isConflict) continue;
+          const matchesId = Boolean(l.targetFindingId && v.targetFindingId === l.targetFindingId);
+          const vNorm = normalizeScopeText(v.targetTitle);
+          const matchesTopic =
+            lBaseTopic.length >= 3 &&
+            (vNorm.includes(lBaseTopic) ||
+              lBaseTopic.includes(vNorm) ||
+              (lBaseTopic.includes('payment') && (GENERIC_PAYMENT_RE.test(vNorm) || SPECIFIC_PAYMENT_RE.test(vNorm))));
+          if ((matchesId || matchesTopic) && (v.changeType === 'ADDED' || v.changeType === 'REMOVED')) {
+            verifiedChanges.splice(idx, 1);
+          }
+        }
+      }
       existingKeys.add(key);
       mergedLocalCount++;
       verifiedChanges.push({

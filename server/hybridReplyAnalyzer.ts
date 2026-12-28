@@ -6,6 +6,7 @@ import type {
 } from '../src/types/harofree.ts';
 import { analyseReplyLocal } from '../src/lib/replyAnalyzer.ts';
 import { resolveReplyEvidenceSpans } from '../src/lib/replyValidation.ts';
+import { extractMonetaryMentions, selectProjectBudgetMentions } from '../src/lib/semantics.ts';
 import {
   GEMINI_MODEL,
   type GeminiRawReplyAnalysis,
@@ -37,6 +38,16 @@ const HYBRID_CURRENCY_RE =
   /(?:₹|rs\.?|inr|\$|usd|£|gbp|€|eur)\s*([\d,]+(?:\.\d{1,2})?(?:\s*(?:k|lakh|lakhs|lac|lacs|cr|crore))?)|([\d,]+(?:\.\d{1,2})?)\s*(?:rs\.?|inr|usd|rupees?|dollars?|pounds?|euros?)/i;
 
 function extractNumericAmount(text: string): number | null {
+  const mentions = extractMonetaryMentions(text);
+  const budgets = selectProjectBudgetMentions(mentions);
+  if (budgets.length > 0) {
+    const revised = budgets.filter((m) => m.role === 'revised_budget');
+    const chosen = revised[revised.length - 1] ?? budgets[budgets.length - 1];
+    if (chosen.role === 'ambiguous_range') return null;
+    return chosen.amount;
+  }
+  const hasNonBudgetOnly = mentions.length > 0 && mentions.every((m) => m.role !== 'unknown');
+  if (hasNonBudgetOnly) return null;
   const m = HYBRID_CURRENCY_RE.exec(text);
   if (!m) return null;
   const full = m[0];

@@ -250,6 +250,359 @@ var PersistedProjectDraftSchema = z.object({
   privacyOptions: z.record(z.string(), z.unknown()).optional()
 });
 
+// src/lib/semantics.ts
+var PAYMENT_PROVIDER_KEYS = ["razorpay", "stripe", "paypal", "upi"];
+var GENERIC_PAYMENT_KEYS = ["online_payment", "payment_gateway"];
+var NEGATED_REMOVE_RE = /\b(?:do\s+not|don['’]?t|never|cannot|can['’]?t|must\s+not|mustn['’]?t|should\s+not|shouldn['’]?t|won['’]?t|will\s+not|avoid|without)\s+(?:ever\s+)?(?:remov(?:e|ing)|delet(?:e|ing)|dropp?(?:ing)?|exclud(?:e|ing)|omitt?(?:ing)?|cancel(?:l?ing)?|scrapp?(?:ing)?|strip(?:ping)?\s+out|tak(?:e|ing)\s+out|disabl(?:e|ing))\b/i;
+var RETAIN_RE = /\b(?:keep|retain|preserve|leave\s+(?:it\s+|the\s+[a-z0-9\s-]{1,24}\s+)?unchanged|leave\s+(?:it\s+)?as\s+is|remain(?:s|ing)?\s+unchanged|stay(?:s|ing)?\s+unchanged|same\s+as\s+before|without\s+chang(?:e|ing)|no\s+changes?\s+(?:to|in|for)|do\s+not\s+change|don['’]?t\s+change|do\s+not\s+modify|don['’]?t\s+modify|do\s+not\s+alter|don['’]?t\s+alter|do\s+not\s+touch|don['’]?t\s+touch|do\s+not\s+increase|don['’]?t\s+increase|do\s+not\s+raise|don['’]?t\s+raise|do\s+not\s+decrease|don['’]?t\s+decrease|do\s+not\s+reduce|don['’]?t\s+reduce|do\s+not\s+lower|don['’]?t\s+lower|cannot\s+change|can['’]?t\s+change|must\s+not\s+change|maintain\s+(?:the\s+)?existing|keep\s+(?:the\s+)?existing)\b/i;
+var NEGATED_BUDGET_RE = /\b(?:(?:do\s+not|don['’]?t|never|cannot|can['’]?t|must\s+not|without)\s+(?:increase|raise|change|modify|exceed|go\s+above|decrease|reduce|lower|touch|alter)(?:ing)?\s+(?:the\s+|our\s+|my\s+)?(?:max(?:imum)?\s+|total\s+)?budget|(?:keep|leave|maintain)\s+(?:the\s+|our\s+)?(?:max(?:imum)?\s+)?budget\s+(?:the\s+same|unchanged|as\s+is|fixed|capped)|budget\s+(?:remains?|stays?|must\s+remain|should\s+stay|should\s+remain)\s+(?:the\s+same|unchanged|fixed|as\s+is)|no\s+(?:budget\s+)?increase|no\s+change\s+to\s+(?:the\s+)?budget)\b/i;
+var NEGATED_ADD_RE = /\b(?:do\s+not|don['’]?t|never|must\s+not|mustn['’]?t|should\s+not|shouldn['’]?t|should\s+never|won['’]?t|will\s+not|cannot|can['’]?t|cannot\s+allow|don['’]?t\s+allow|do\s+not\s+allow|avoid|no\s+need\s+to|not\s+to)\s+(?:ever\s+)?(?:add(?:ing)?|includ(?:e|ing)|build(?:ing)?|creat(?:e|ing)|implement(?:ing)?|integrat(?:e|ing)|enabl(?:e|ing)|allow(?:ing)?|support(?:ing)?|require|have\s+to|want|need|put|offer|accept)\b|\b(?:do\s+not|don['’]?t|won['’]?t|will\s+not)\s+(?:want|need|require|like|allow)\b|\b(?:no\s+longer\s+(?:need|needed|required|want|wanted)|we\s+no\s+longer\s+need|not\s+needed|not\s+required|outside(?:\s+of)?\s+scope|never\s+have\s+to)\b|\b(?:exclude|excluding|excluded|omit|omitting|skip|skipping)\b|\bwithout\s+(?:any\s+|a\s+|an\s+|the\s+)?(?!(?:chang|remov|delet|dropp|touch|alter|affect|break|los|exceed))/i;
+var BARE_NO_NEGATION_RE = /^\s*no\s+(?!(?:longer\b|change\b|changes\b|need\s+to\b|problem\b|rush\b|doubt\b|more\s+than\b|less\s+than\b|extra\s+cost\b|specific\b|exact\b|worries\b))/i;
+var INLINE_NO_NEGATION_RE = /\b(?:with|there\s+(?:is|are|should\s+be|will\s+be))\s+no\s+(?!(?:longer\b|problem\b|rush\b|doubt\b|more\s+than\b|less\s+than\b|change\b|changes\b))/i;
+var NO_FEATURE_NEGATION_RE = /\bno\s+(?:online\s+)?(?:payments?|payment\s+gateway|razorpay|stripe|paypal|upi|cart|checkout|ordering|login|auth(?:entication)?|sign[\s-]?in|account|blog|gallery|dashboard|admin(?:\s+panel|\s+dashboard)?|cms|chatbot|mobile\s+app|booking|faq|newsletter|contact\s+form|whatsapp|multilingual)\b/i;
+var REMOVE_AFFIRM_RE = /\b(?:remove|delete|drop|cancel|scrap|take\s+out|get\s+rid\s+of|strip\s+out|turn\s+off|disable|exclude|omit|skip|no\s+longer\s+(?:needed|required|want)|we\s+no\s+longer\s+need|don['’]?t\s+need\s+(?:it\s+|that\s+|the\s+)?(?:anymore|any\s+more)|do\s+not\s+need\s+(?:it\s+|that\s+|the\s+)?(?:anymore|any\s+more))\b/i;
+var MODIFY_AFFIRM_RE = /\b(?:change\s+(?:from|it\s+to|the\s+)|increase\s+(?:it\s+|the\s+|budget\s+|to\s+|from\s+)?|reduce\s+(?:it\s+|the\s+|budget\s+|to\s+|from\s+)?|decrease\s+(?:it\s+|the\s+|budget\s+|to\s+|from\s+)?|raise\s+(?:it\s+|the\s+|budget\s+|to\s+|from\s+)?|lower\s+(?:it\s+|the\s+|budget\s+|to\s+|from\s+)?|expand\s+(?:to|from)|extend\s+(?:to|deadline|timeline)|move\s+(?:the\s+)?(?:launch|deadline|date)|push\s+(?:the\s+)?(?:launch|deadline|date)|bring\s+forward|replace\s+|instead\s+of|make\s+it\s+|switch\s+(?:from|to)|update\s+(?:from|to|the)|revise\s+(?:to|the)|now\s+(?:need|want|make\s+it|is|it['’]?s))\b/i;
+var ADD_AFFIRM_RE = /\b(?:also\s+(?:add|include|need|want|build|integrate)|add\s+(?:a\s+|an\s+|the\s+)?|include\s+(?:a\s+|an\s+|the\s+)?|please\s+(?:add|include|integrate|build|create|implement|enable)|need\s+(?:a\s+|an\s+|the\s+)?new\s+|can\s+(?:we|you)\s+(?:also\s+)?add|want\s+to\s+add|want\s+(?:a\s+|an\s+|the\s+)?|integrate\s+|implement\s+|build\s+(?:a\s+|an\s+|the\s+)?|enable\s+|plus\s+(?:a\s+|an\s+|the\s+)?|new\s+feature|extra\s+page)\b/i;
+var CONDITIONAL_SEMANTIC_RE = /\b(?:if\s+(?:possible|needed|necessary|we\s+can|budget\s+(?:allows|permits)|time\s+(?:allows|permits)|cost\s+is|price\s+is|it\s+costs|it\s+stays|it['’]?s\s+under|under\s+[₹$£€]|less\s+than|below|within\s+budget|affordable)|depending\s+on|subject\s+to|provided\s+that|assuming\s+that|only\s+if|as\s+long\s+as|would\s+like\s+if|when\s+budget\s+(?:allows|permits)|if\s+affordable)\b/i;
+var FUTURE_SEMANTIC_RE = /\b(?:maybe\s+(?:later|in\s+the\s+future|next\s+phase|next\s+year|we\s+can\s+add)|later\s+on|next\s+year|phase\s*2|phase\s*two|version\s*2|v2\b|next\s+phase|next\s+release|next\s+version|future\s+(?:enhancement|phase|update|version|scope|release)|eventually|down\s+the\s+road|down\s+the\s+line|someday|not\s+(?:right\s+)?now[^.!?;\n]*\b(?:later|future|next\s+year|next\s+phase)\b|could\s+add\s+later|might\s+add(?:\s+later)?|nice\s+to\s+have\s+later|for\s+a\s+(?:future|later)\s+(?:release|phase)|keep\s+in\s+mind\s+for\s+later|in\s+the\s+future)\b/i;
+var EXPLICIT_NOW_RE = /\b(?:(?<!not\s)(?<!for\s)(?<!right\s)now|right\s+now(?!\s*,?\s*(?:maybe|later))|immediately|today|this\s+phase|in\s+this\s+release|active\s+scope|current\s+scope)\b/i;
+var CORRECTION_SEMANTIC_RE = /\b(?:actually|correction|scratch\s+that|never\s*mind|on\s+second\s+thought|i\s+mean|sorry,?\s+(?:actually|keep|don['’]?t|do\s+not|we\s+want|we\s+need))\b/i;
+var VAGUE_SEMANTIC_RE = /\b(?:something\s+nice|make\s+it\s+better|modern|premium|very\s+fast|asap|as\s+soon\s+as\s+possible|maybe|perhaps|possibly|kind\s+of|sort\s+of|some\s+extra|additional\s+features?|more\s+stuff|looks?\s+good|nicer|simpler|a\s+few\s+more)\b/i;
+var AMBIGUOUS_CHOICE_RE = /\b(?:still\s+deciding|undecided|not\s+sure(?:\s+yet)?|haven['’]?t\s+decided|either\b[^.!?\n]{1,60}\bor\b|tbd\b|to\s+be\s+decided)\b/i;
+var CLAUSE_ACTION_START_RE = /^(?:add|remove|delete|drop|exclude|keep|retain|leave|change|increase|reduce|decrease|raise|lower|replace|include|integrate|implement|enable|disable|build|create|set\s*up|don['’]?t|do\s+not|never|no\s+(?:need|longer|online|admin|dashboard|blog|gallery|chatbot|payments?|login)|without|avoid|skip|omit|we\s+(?:need|want|also|don['’]?t|do\s+not|can|cannot|can['’]?t|will|won['’]?t|should|no\s+longer)|users?\s+(?:should|must|can|cannot|never)|customers?\s+(?:should|must|can|cannot|never)|please\s+(?:add|remove|keep|change|increase|reduce|include|integrate|don['’]?t|do\s+not)|maybe\s+|if\s+|only\s+if\s+|actually\b|instead\b|but\b|however\b|yet\b|also\b|plus\b|additionally\b|furthermore\b)/i;
+function splitSemanticClauses(text) {
+  const rawSegments = [];
+  const pushSlice = (rawStart, rawEnd) => {
+    const raw = text.slice(rawStart, rawEnd);
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.length < 2) return;
+    const leadWs = raw.indexOf(trimmed);
+    const start = rawStart + leadWs;
+    const end = start + trimmed.length;
+    rawSegments.push({ text: trimmed, start, end });
+  };
+  let segStart = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const prev = text[i - 1] ?? "";
+    const next = text[i + 1] ?? "";
+    const isLineBreak = ch === "\n" || ch === "\r";
+    const isSemicolon = ch === ";";
+    const isHardStop = (ch === "!" || ch === "?") && (next === "" || /\s/.test(next) || next === '"' || next === "'");
+    let isPeriodBoundary = false;
+    if (ch === ".") {
+      const isDecimal = /\d/.test(prev) && /\d/.test(next);
+      const lookback = text.slice(Math.max(0, i - 6), i + 1);
+      const isAbbrev = /\b(?:rs|mr|mrs|ms|dr|vs|etc|e\.g|i\.e|no|inc|ltd|st|pvt|approx)\.?$/i.test(lookback);
+      const isInitials = /(?:^|\s)[A-Za-z]\.$/.test(lookback);
+      const isEllipsis = prev === "." || next === ".";
+      if (!isDecimal && !isAbbrev && !isInitials && !isEllipsis && (next === "" || /\s/.test(next) || next === '"' || next === "'")) {
+        isPeriodBoundary = true;
+      }
+    }
+    if (isLineBreak || isSemicolon || isHardStop || isPeriodBoundary) {
+      pushSlice(segStart, isLineBreak ? i : i + 1);
+      segStart = i + 1;
+    }
+  }
+  pushSlice(segStart, text.length);
+  const connectorRe = /(?:,\s*|\s+)(however|but|yet|although|whereas|additionally|furthermore|also|plus)\s+/gi;
+  const refined = [];
+  for (const seg of rawSegments) {
+    const parts = [];
+    let last = 0;
+    connectorRe.lastIndex = 0;
+    let m;
+    while ((m = connectorRe.exec(seg.text)) !== null) {
+      const kw = m[1];
+      const kwLower = kw.toLowerCase();
+      const leftRaw = seg.text.slice(last, m.index).trim();
+      const rightStartRel = m.index + m[0].length;
+      const rightRaw = seg.text.slice(rightStartRel).trim();
+      if (kwLower === "plus" && rightRaw.length < 3) continue;
+      const effectiveLeftEnd = kwLower === "also" && /\band$/i.test(leftRaw) ? m.index - leftRaw.match(/\s*and$/i)[0].length : m.index;
+      if (leftRaw.length >= 3) {
+        const lTrim = seg.text.slice(last, effectiveLeftEnd).trim();
+        if (lTrim.length >= 2) {
+          const lOffset = seg.text.indexOf(lTrim, last);
+          parts.push({
+            text: lTrim,
+            start: seg.start + lOffset,
+            end: seg.start + lOffset + lTrim.length
+          });
+        }
+        const kwIdx = seg.text.indexOf(kw, effectiveLeftEnd);
+        last = kwIdx >= 0 ? kwIdx : rightStartRel;
+      }
+    }
+    const tail = seg.text.slice(last).trim();
+    if (tail.length >= 2) {
+      const tOffset = seg.text.indexOf(tail, last);
+      parts.push({
+        text: tail,
+        start: seg.start + tOffset,
+        end: seg.start + tOffset + tail.length
+      });
+    }
+    const queue = parts.length > 0 ? parts : [seg];
+    for (const part of queue) {
+      const splitPieces = splitCompoundActions(part);
+      refined.push(...splitPieces);
+    }
+  }
+  return refined.filter((c) => c.text.length >= 2);
+}
+function splitCompoundActions(clause) {
+  const candidates = /(?:,\s+and\s+|,\s+|\s+and\s+)/gi;
+  let m;
+  while ((m = candidates.exec(clause.text)) !== null) {
+    const leftText = clause.text.slice(0, m.index).trim();
+    const rightStartRel = m.index + m[0].length;
+    const rightText = clause.text.slice(rightStartRel).trim();
+    if (leftText.length < 6 || rightText.length < 4) continue;
+    if (/^(?:actually|sorry|wait|please|however|instead|also|yes|no|well|okay|ok|oh)$/i.test(leftText)) {
+      continue;
+    }
+    if (/\bbetween\b[^,]{0,40}$/i.test(leftText) && /^[\d₹$£€]/.test(rightText)) {
+      continue;
+    }
+    if (m[0].trim() === "," && /\d$/.test(leftText) && /^\d/.test(rightText)) {
+      continue;
+    }
+    if (/^\s*if\b/i.test(leftText) && !CLAUSE_ACTION_START_RE.test(rightText)) {
+      continue;
+    }
+    if (CLAUSE_ACTION_START_RE.test(rightText)) {
+      const hasComma = m[0].includes(",");
+      const leftHasVerb = /\b(?:add|remove|delete|drop|exclude|keep|retain|leave|change|increase|reduce|decrease|raise|lower|replace|include|integrate|implement|enable|disable|build|create|need|want|don['’]?t|do\s+not|never|no\s+(?:online|admin|blog|gallery|chatbot|payments?|login)|without|avoid|skip|omit|pages?)\b/i.test(
+        leftText
+      );
+      if (hasComma || leftHasVerb) {
+        const lIdx = clause.text.indexOf(leftText);
+        const rIdx = clause.text.indexOf(rightText, rightStartRel);
+        const leftClause = {
+          text: leftText,
+          start: clause.start + lIdx,
+          end: clause.start + lIdx + leftText.length
+        };
+        const rightClause = {
+          text: rightText,
+          start: clause.start + rIdx,
+          end: clause.start + rIdx + rightText.length
+        };
+        return [...splitCompoundActions(leftClause), ...splitCompoundActions(rightClause)];
+      }
+    }
+  }
+  return [clause];
+}
+function classifyClauseIntent(clauseText) {
+  const text = clauseText.trim();
+  const isCorrection = CORRECTION_SEMANTIC_RE.test(text);
+  const isAmbiguousChoice = AMBIGUOUS_CHOICE_RE.test(text);
+  const isConditional = CONDITIONAL_SEMANTIC_RE.test(text);
+  const isFuture = FUTURE_SEMANTIC_RE.test(text);
+  const isExplicitNow = EXPLICIT_NOW_RE.test(text) && !isFuture;
+  const isVague = VAGUE_SEMANTIC_RE.test(text);
+  const isNegatedRemove = NEGATED_REMOVE_RE.test(text);
+  const isNegatedBudgetChange = NEGATED_BUDGET_RE.test(text);
+  const isRetain = RETAIN_RE.test(text) || isNegatedBudgetChange || isNegatedRemove;
+  const hasExplicitNegAdd = NEGATED_ADD_RE.test(text) || BARE_NO_NEGATION_RE.test(text) || INLINE_NO_NEGATION_RE.test(text) || NO_FEATURE_NEGATION_RE.test(text);
+  const isNegatedAdd = hasExplicitNegAdd && !isNegatedRemove && !isNegatedBudgetChange && !/^\s*(?:do\s+not|don['’]?t|never|cannot|can['’]?t|must\s+not)\s+(?:change|modify|alter|touch|increase|raise|decrease|reduce|lower|remove|delete|drop)\b/i.test(
+    text
+  );
+  const hasRemoveVerb = REMOVE_AFFIRM_RE.test(text);
+  const isRemove = hasRemoveVerb && !isNegatedRemove && !isRetain;
+  const isNoLongerNeeded = /\b(?:no\s+longer\s+(?:need|needed|required|want)|we\s+no\s+longer\s+need)\b/i.test(text);
+  const finalIsRemove = (isRemove || isNoLongerNeeded) && !isNegatedRemove;
+  const isModify = MODIFY_AFFIRM_RE.test(text) && !isNegatedBudgetChange && !isRetain;
+  const isAdd = ADD_AFFIRM_RE.test(text) && !isNegatedAdd && !finalIsRemove && // Ensure "add" inside "without adding" / "avoid adding" is blocked
+  !/\b(?:without|avoid|never|no\s+need\s+to|don['’]?t|do\s+not)\s+(?:also\s+)?add/i.test(text);
+  let primaryAction = "none";
+  if (isNegatedRemove || isRetain && !finalIsRemove) {
+    primaryAction = "retain";
+  } else if (finalIsRemove && /\b(?:remove|delete|drop|cancel|scrap|take\s+out|get\s+rid|strip\s+out|turn\s+off|disable|no\s+longer)\b/i.test(text)) {
+    primaryAction = "remove";
+  } else if (isNegatedAdd) {
+    primaryAction = "negated_add";
+  } else if (finalIsRemove) {
+    primaryAction = "remove";
+  } else if (isModify) {
+    primaryAction = "modify";
+  } else if (isAdd) {
+    primaryAction = "add";
+  }
+  return {
+    isNegatedAdd,
+    isNegatedRemove,
+    isRetain,
+    isNegatedBudgetChange,
+    isRemove: finalIsRemove,
+    isModify,
+    isAdd,
+    isConditional,
+    isFuture,
+    isExplicitNow,
+    isCorrection,
+    isVague,
+    isAmbiguousChoice,
+    primaryAction
+  };
+}
+var CURRENCY_TOKEN_RE = /(₹|\$|£|€|\bINR\b|\bUSD\b|\bGBP\b|\bEUR\b|\bRs\.?)\s*([\d,]+(?:\.\d{1,2})?)\s*(k|thousand|lakh|lakhs|lac|lacs|cr|crores?|million|m)?\b|\b([\d,]+(?:\.\d{1,2})?)\s*(k|thousand|lakh|lakhs|lac|lacs|cr|crores?|million)?\s*(rupees?|dollars?|pounds?|euros?|inr|usd|gbp|eur|rs\.?(?!\w))/gi;
+function normalizeCurrencySymbol(raw) {
+  const low = raw.toLowerCase();
+  if (low === "\u20B9" || low === "inr" || low.startsWith("rs") || low.startsWith("rupee")) return "\u20B9";
+  if (low === "$" || low === "usd" || low.startsWith("dollar")) return "$";
+  if (low === "\xA3" || low === "gbp" || low.startsWith("pound")) return "\xA3";
+  if (low === "\u20AC" || low === "eur" || low.startsWith("euro")) return "\u20AC";
+  return raw;
+}
+function applyMultiplier(amount, suffix) {
+  const s = suffix.toLowerCase();
+  if (s === "k" || s === "thousand") return amount * 1e3;
+  if (s.startsWith("lakh") || s.startsWith("lac")) return amount * 1e5;
+  if (s.startsWith("cr")) return amount * 1e7;
+  if (s === "m" || s === "million") return amount * 1e6;
+  return amount;
+}
+function formatCurrencyAmount(symbol, amount) {
+  const locale = symbol === "\u20B9" ? "en-IN" : "en-US";
+  return `${symbol}${amount.toLocaleString(locale)}`;
+}
+function extractMonetaryMentions(text) {
+  const mentions = [];
+  CURRENCY_TOKEN_RE.lastIndex = 0;
+  let m;
+  while ((m = CURRENCY_TOKEN_RE.exec(text)) !== null) {
+    const start = m.index;
+    const raw = m[0].trim();
+    const end = start + raw.length;
+    const isPrefixForm = m[1] !== void 0;
+    const symbolRaw = isPrefixForm ? m[1] : m[6] ?? "";
+    const numRaw = (isPrefixForm ? m[2] : m[4] ?? "").replace(/,/g, "");
+    const suffixRaw = (isPrefixForm ? m[3] : m[5]) ?? "";
+    const baseNum = Number.parseFloat(numRaw);
+    if (!Number.isFinite(baseNum)) continue;
+    const amount = applyMultiplier(baseNum, suffixRaw);
+    const symbol = normalizeCurrencySymbol(symbolRaw);
+    const before = text.slice(Math.max(0, start - 60), start);
+    const after = text.slice(end, Math.min(text.length, end + 45));
+    const localWindow = `${before} ${raw} ${after}`;
+    const rawImmediateBefore = text.slice(Math.max(0, start - 36), start);
+    const rawImmediateAfter = text.slice(end, Math.min(text.length, end + 32));
+    const immediateBefore = rawImmediateBefore.split(/(?:[.!?;]|\b(?:and|but|while|whereas|plus)\b)/i).pop() ?? rawImmediateBefore;
+    const immediateAfter = rawImmediateAfter.split(/(?:[.!?;]|\b(?:and|but|while|whereas|plus)\b)/i)[0] ?? rawImmediateAfter;
+    const isMonthly = /^(?:\s*(?:\/|\bper\b|\ba\b|\bevery\b)\s*(?:mo(?:nth)?|p\.?\s*m\.?)|\s*monthly\b)/i.test(immediateAfter) || /\b(?:monthly|per\s+month)\s*(?:fee|cost|charge|expense|retainer|maintenance|hosting|plan)?\s*(?:is|of|:)?\s*$/i.test(
+      immediateBefore
+    );
+    const isApproximate = /\b(?:about|around|approx(?:imately)?|roughly|estimate(?:d)?)\s*(?:is|of|:)?\s*$/i.test(
+      immediateBefore
+    );
+    const isMaximum = /\b(?:max(?:imum)?|cap|ceiling|up\s+to|no\s+more\s+than|at\s+most|not\s+exceed(?:ing)?|under|less\s+than|below)\s*(?:is|of|:)?\s*$/i.test(
+      immediateBefore
+    ) || /^\s*(?:max(?:imum)?|cap|ceiling)\b/i.test(immediateAfter);
+    let role = "unknown";
+    let relatedLabel;
+    const hasOrPair = /\b(?:or|to|-|–|—)\s*$/i.test(immediateBefore.trimEnd() + " ") || /^\s*(?:or|–|—|-)\s*(?:₹|\$|£|€|INR|USD|GBP|EUR|Rs\.?)?\s*\d/i.test(immediateAfter);
+    const isUndecided = /\b(?:still\s+deciding|undecided|not\s+sure|haven['’]?t\s+decided|either\b)\b/i.test(localWindow);
+    if (hasOrPair && (/\bor\b/i.test(immediateBefore) || /^\s*or\b/i.test(immediateAfter)) || isUndecided && /\bor\b/i.test(localWindow)) {
+      role = "ambiguous_range";
+    } else if (isMonthly) {
+      if (/\b(?:maintenance|support|upkeep|amc|retainer)\b/i.test(localWindow)) {
+        role = "maintenance_cost";
+        relatedLabel = "Monthly maintenance cost";
+      } else if (/\b(?:hosting|server|cloud|domain|vps)\b/i.test(localWindow)) {
+        role = "hosting_cost";
+        relatedLabel = "Monthly hosting cost";
+      } else {
+        role = "recurring_monthly";
+        relatedLabel = "Monthly recurring cost";
+      }
+    } else if (/\b(?:hosting|server|domain|ssl|vps|aws|cloud)\b/i.test(immediateBefore) || /^\s*(?:for|on)?\s*(?:hosting|server|domain|ssl|vps|aws|cloud)\b/i.test(immediateAfter)) {
+      role = "hosting_cost";
+      relatedLabel = "Hosting / domain expense";
+    } else if (/\b(?:maintenance|support|amc|upkeep|retainer)\b/i.test(immediateBefore) || /^\s*(?:for|on)?\s*(?:maintenance|support|amc|upkeep|retainer)\b/i.test(immediateAfter)) {
+      role = "maintenance_cost";
+      relatedLabel = "Maintenance expense";
+    } else if (/\b(?:advance|upfront|deposit|initial\s+payment|booking\s+amount|first\s+installment)\b/i.test(immediateBefore) || /^\s*(?:as\s+)?(?:an?\s+)?(?:advance|upfront|deposit|initial\s+payment)\b/i.test(immediateAfter)) {
+      role = "advance_payment";
+      relatedLabel = "Advance payment";
+    } else if (/\b(?:remaining|balance|final\s+payment|second\s+installment|rest\s+of)\b/i.test(immediateBefore) || /^\s*(?:remaining|balance|on\s+(?:completion|launch|delivery|handover)|at\s+launch)\b/i.test(immediateAfter)) {
+      role = "remaining_payment";
+      relatedLabel = "Remaining payment";
+    } else if (/\b(?:only\s+if|if(?:\s+\w+){0,4})\s+(?:costs?|priced?|stays?|is|it['’]?s|remains?)?\s*(?:less\s+than|under|below|at\s+most|not\s+more\s+than|within|no\s+more\s+than|up\s+to)?\s*$/i.test(
+      before
+    ) || /\b(?:costs?\s+(?:less\s+than|under|below|more\s+than|at\s+most)|priced?\s+(?:under|below|at)|less\s+than|below|under)\s*$/i.test(
+      immediateBefore
+    )) {
+      role = "feature_threshold";
+      relatedLabel = "Feature cost threshold";
+    } else if (/\b(?:from|was|previous(?:ly)?|old\s+budget|earlier\s+budget|instead\s+of)\s*$/i.test(immediateBefore) && (/\b(?:to|→|->)\s*(?:₹|\$|£|€|INR|USD|GBP|EUR|Rs\.?)?\s*\d/i.test(immediateAfter) || /\binstead\s+of\b/i.test(immediateBefore))) {
+      role = "previous_budget";
+    } else if (/\b(?:increase|raise|reduce|decrease|lower|change|update|revise|set|make|bump|stretch)\b[^.!?\n]{0,36}\bto\s*$/i.test(
+      before
+    ) || /\b(?:new|revised|updated)\s+(?:max(?:imum)?\s+|total\s+)?budget\s*(?:is|of|to|:)?\s*$/i.test(immediateBefore)) {
+      role = "revised_budget";
+    } else if (/\b(?:optional|add-?on|extra\s+cost|if\s+needed)\b/i.test(immediateBefore)) {
+      role = "optional_cost";
+      relatedLabel = "Optional expenditure";
+    } else if (/\b(?:max(?:imum)?|total|overall|project)?\s*budget(?:\s+cap|\s+ceiling|\s+limit)?\s*(?:is|of|to|cap|limit|at|:)?\s*(?:about|around|approx(?:imately)?|roughly|up\s+to)?\s*$/i.test(
+      before
+    ) || /^\s*(?:max(?:imum)?|total|overall|budget|cap|ceiling)\b/i.test(immediateAfter)) {
+      role = "project_budget";
+    } else if (/^\s*(?:for|to\s+add)\s+(?:the\s+|a\s+|an\s+)?[a-z]/i.test(immediateAfter) && !/\b(?:website|project|entire|whole|total|overall|build)\b/i.test(immediateAfter)) {
+      role = "feature_price";
+      relatedLabel = "Feature cost";
+    }
+    mentions.push({
+      symbol,
+      amount,
+      raw,
+      start,
+      end,
+      role,
+      isApproximate,
+      isMaximum,
+      isMonthly,
+      relatedLabel
+    });
+  }
+  return mentions;
+}
+function selectProjectBudgetMentions(mentions) {
+  return mentions.filter(
+    (m) => m.role === "project_budget" || m.role === "revised_budget" || m.role === "ambiguous_range"
+  );
+}
+function selectNonBudgetCostMentions(mentions) {
+  return mentions.filter(
+    (m) => m.role === "feature_threshold" || m.role === "feature_price" || m.role === "recurring_monthly" || m.role === "hosting_cost" || m.role === "maintenance_cost" || m.role === "advance_payment" || m.role === "remaining_payment" || m.role === "optional_cost"
+  );
+}
+function dedupePaymentFeatureKeys(items) {
+  const hasSpecificProvider = items.some(
+    (item) => PAYMENT_PROVIDER_KEYS.includes(item.key)
+  );
+  if (!hasSpecificProvider) return items;
+  return items.filter(
+    (item) => !GENERIC_PAYMENT_KEYS.includes(item.key)
+  );
+}
+function formatGalleryLabel(matchedText) {
+  const low = matchedText.toLowerCase();
+  let prefix = "Gallery";
+  if (low.includes("product")) prefix = "Product gallery";
+  else if (low.includes("portfolio")) prefix = "Portfolio gallery";
+  else if (low.includes("photo")) prefix = "Photo gallery";
+  else if (low.includes("image")) prefix = "Image gallery";
+  const isSection = /\bsection\b/i.test(low);
+  const isPage = /\bpage\b/i.test(low);
+  if (isSection) return { label: `${prefix} section`, isSection: true, isPage: false };
+  if (isPage) return { label: `${prefix} page`, isSection: false, isPage: true };
+  return { label: prefix, isSection: false, isPage: false };
+}
+
 // src/lib/analyzer.ts
 var WORD_NUMBERS = {
   one: 1,
@@ -323,12 +676,15 @@ function parseNumberToken(token) {
   return Number.isFinite(n) ? n : null;
 }
 function isNegated(clause) {
-  return /\b(no|not|without|never|exclude|excluded|excluding|skip|omit|don't|do not|dont|won't|will not|outside(?:\s+of)?\s+scope|not\s+needed|no\s+need\s+for)\b/i.test(
+  const intent = classifyClauseIntent(clause);
+  if (intent.isNegatedRemove || intent.isRetain && !intent.isRemove) return false;
+  return intent.isNegatedAdd || intent.isRemove || /\b(no|not|without|never|exclude|excluded|excluding|skip|omit|don['’]?t|do not|dont|won['’]?t|will not|must not|cannot|can['’]?t|outside(?:\s+of)?\s+scope|not\s+needed|no\s+need\s+for|no\s+longer\s+(?:needed|required|want)|avoid\s+adding|never\s+have\s+to)\b/i.test(
     clause
   );
 }
 function isOptionalOrFuture(clause) {
-  return /\b(maybe|might|possibly|perhaps|later|future|phase\s*2|v2|version\s*2|eventually|nice\s+to\s+have|if\s+budget\s+allows|down\s+the\s+road|could\s+add|optional|someday|not\s+right\s+now)\b/i.test(
+  if (classifyClauseIntent(clause).isFuture) return true;
+  return /\b(maybe|might|possibly|perhaps|later|future|phase\s*2|v2|version\s*2|eventually|nice\s+to\s+have|if\s+budget\s+(?:allows|permits)|down\s+the\s+road|could\s+add|optional|someday|not\s+right\s+now|next\s+year)\b/i.test(
     clause
   );
 }
@@ -737,7 +1093,7 @@ function analyseLocal(originalText) {
       id: "feat-payments",
       title: "Online payments",
       category: "Functional Requirement",
-      regex: /\b(?:stripe\s+payments?|razorpay(?:\s+checkout)?|online\s+payments?|payments?|payment\s+gateway|paypal|checkout)\b/i,
+      regex: /\b(?:stripe\s+payments?|razorpay(?:\s+checkout)?|paypal|upi(?:\s+payments?)?|online\s+payments?|payments?|payment\s+gateway|checkout)\b/i,
       groupKey: "payments",
       valuePositive: "Online payment integration",
       valueExcluded: "Online payments excluded",
@@ -820,12 +1176,60 @@ function analyseLocal(originalText) {
       id: "feat-ai-chatbot",
       title: "AI chatbot",
       category: "Functional Requirement",
-      regex: /\bai\s+chatbot\b/i,
+      regex: /\b(?:ai\s+)?chat\s*bot\b/i,
       groupKey: "ai-chatbot",
       valuePositive: "AI chatbot",
       valueExcluded: "AI chatbot excluded",
       valueOptional: "AI chatbot (optional / future scope)",
       taskTitle: "Integrate AI chatbot",
+      owner: "Developer"
+    },
+    {
+      id: "feat-gallery",
+      title: "Product gallery",
+      category: "Functional Requirement",
+      regex: /\b(?:(?:product|image|photo|portfolio)\s+)?gallery(?:\s+(?:page|section))?\b/i,
+      groupKey: "gallery",
+      valuePositive: "Gallery",
+      valueExcluded: "Gallery excluded",
+      valueOptional: "Gallery (optional/future)",
+      taskTitle: "Build gallery",
+      owner: "Developer"
+    },
+    {
+      id: "feat-admin-dashboard",
+      title: "Admin dashboard / panel",
+      category: "Functional Requirement",
+      regex: /\b(?:admin\s+(?:panel|dashboard|portal)|dashboard|cms)\b/i,
+      groupKey: "admin-dashboard",
+      valuePositive: "Admin dashboard / panel",
+      valueExcluded: "Admin dashboard excluded",
+      valueOptional: "Admin dashboard (optional/future)",
+      taskTitle: "Build admin dashboard",
+      owner: "Developer"
+    },
+    {
+      id: "feat-login",
+      title: "User login / authentication",
+      category: "Functional Requirement",
+      regex: /\b(?:log\s*in|sign\s*in|user\s+auth(?:entication)?|authentication|user\s+accounts?)\b/i,
+      groupKey: "login-auth",
+      valuePositive: "User login / authentication",
+      valueExcluded: "User login excluded",
+      valueOptional: "User login (optional/future)",
+      taskTitle: "Implement user login",
+      owner: "Developer"
+    },
+    {
+      id: "feat-faq",
+      title: "FAQ",
+      category: "Functional Requirement",
+      regex: /\bfaq(?:s)?(?:\s+(?:page|section))?\b/i,
+      groupKey: "faq",
+      valuePositive: "FAQ",
+      valueExcluded: "FAQ excluded",
+      valueOptional: "FAQ (optional/future)",
+      taskTitle: "Build FAQ section",
       owner: "Developer"
     },
     {
@@ -848,23 +1252,34 @@ function analyseLocal(originalText) {
     while ((m = re.exec(text)) !== null) {
       const mStart = m.index;
       const mEnd = mStart + m[0].length;
-      if (willHavePageConflict && preNamedPageMatch && mStart >= preNamedPageMatch.start && mEnd <= preNamedPageMatch.end) {
+      if (preNamedPageMatch && mStart >= preNamedPageMatch.start && mEnd <= preNamedPageMatch.end) {
         continue;
       }
       const clause = clauses.find((c) => mStart >= c.start && mStart < c.end) ?? { text, start: 0, end: text.length };
       const subClauses = splitSubClauses(clause.text, clause.start);
       const sub = subClauses.find((sc) => mStart >= sc.start && mStart < sc.end) ?? clause;
       let polarity = "included";
+      const subIntent = classifyClauseIntent(sub.text);
       if (isQuestionClause(sub.text)) polarity = "question";
-      else if (isOptionalOrFuture(sub.text)) polarity = "optional";
-      else if (isNegated(sub.text)) {
+      else if (subIntent.isFuture || isOptionalOrFuture(sub.text)) polarity = "optional";
+      else if (subIntent.isNegatedRemove || subIntent.isRetain) {
+        polarity = "included";
+      } else if (isNegated(sub.text)) {
         polarity = "excluded";
       }
       const span = makeSpan(text, mStart, mEnd);
       if (!span) continue;
       const existing = groupOccurrences.get(key) ?? [];
-      const alreadyInSub = existing.some((o) => o.span.start >= sub.start && o.span.end <= sub.end && o.polarity === polarity);
-      if (!alreadyInSub) {
+      const existingIdx = existing.findIndex(
+        (o) => o.span.start >= sub.start && o.span.end <= sub.end && o.polarity === polarity
+      );
+      if (existingIdx !== -1) {
+        const isNewSpecificPayment = key === "payments" && /\b(razorpay|stripe|paypal|upi)\b/i.test(span.quote);
+        const isOldGenericPayment = key === "payments" && !/\b(razorpay|stripe|paypal|upi)\b/i.test(existing[existingIdx].span.quote);
+        if (isNewSpecificPayment && isOldGenericPayment) {
+          existing[existingIdx] = { def, span, clauseText: sub.text.trim(), polarity };
+        }
+      } else {
         existing.push({ def, span, clauseText: sub.text.trim(), polarity });
         groupOccurrences.set(key, existing);
       }
@@ -946,11 +1361,15 @@ function analyseLocal(originalText) {
     if (includedOccs.length > 0) {
       const pos = includedOccs[0];
       const isColor = pos.def.id === "feat-color-constraint";
+      const isGallery = pos.def.id === "feat-gallery";
+      const galleryInfo = isGallery ? formatGalleryLabel(pos.span.quote) : null;
+      const title = galleryInfo ? galleryInfo.label : pos.def.title;
+      const value = galleryInfo ? galleryInfo.label : pos.span.quote.charAt(0).toUpperCase() + pos.span.quote.slice(1);
       addFinding({
         id: pos.def.id,
         category: pos.def.category,
-        title: pos.def.title,
-        value: isColor ? pos.span.quote.charAt(0).toUpperCase() + pos.span.quote.slice(1) : pos.span.quote.charAt(0).toUpperCase() + pos.span.quote.slice(1),
+        title,
+        value,
         status: "confirmed",
         scope: "included",
         evidence: [pos.span],
@@ -1027,31 +1446,86 @@ function analyseLocal(originalText) {
       owner: "Developer"
     });
   }
+  const allMoney = extractMonetaryMentions(text);
+  const roleBudgetMentions = selectProjectBudgetMentions(allMoney);
   const budgetMatches = [];
-  const budgetRe = /\b((?:max(?:imum)?\s+)?budget(?:\s+cap|\s+ceiling)?\s*(?:is|of|:)?\s*(?:about|around|approx(?:imately)?|roughly|up\s+to)?\s*[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?|increase\s+(?:it\s+)?to\s+[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?(?:\s+if\s+necessary)?|up\s+to\s+[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?|(?:around|approx(?:imately)?|roughly)\s+[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?|[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?\s*(?:max(?:imum)?|budget|cap))/gi;
-  let bm;
-  while ((bm = budgetRe.exec(text)) !== null) {
-    const trimmedMatch = bm[0].replace(/[\s,.;:]+$/, "");
-    const sp = makeSpan(text, bm.index, bm.index + trimmedMatch.length);
+  for (const m of roleBudgetMentions) {
+    const clause = clauses.find((c) => m.start >= c.start && m.start < c.end);
+    const clauseText = clause ? clause.text : text.slice(Math.max(0, m.start - 40), Math.min(text.length, m.end + 40));
+    const spanStart = clause ? Math.max(clause.start, m.start - 28) : m.start;
+    const spanEnd = Math.min(text.length, m.end + (/\s+max(?:imum)?\b/i.test(text.slice(m.end, m.end + 12)) ? 12 : 0));
+    const rawCtx = text.slice(Math.max(0, m.start - 32), Math.min(text.length, m.end + 28));
+    const localRe = /(?:(?:max(?:imum)?\s+)?budget(?:\s+cap|\s+ceiling)?\s*(?:is|of|:)?\s*(?:about|around|approx(?:imately)?|roughly|up\s+to)?\s*|increase\s+(?:it\s+)?to\s+|up\s+to\s+|(?:around|approx(?:imately)?|roughly)\s+)?$/i;
+    const prefixMatch = text.slice(Math.max(0, m.start - 42), m.start).match(localRe);
+    const adjStart = prefixMatch && prefixMatch.index !== void 0 ? Math.max(0, m.start - 42) + prefixMatch.index : spanStart;
+    const sp = makeSpan(text, adjStart, m.end) ?? makeSpan(text, m.start, m.end);
     if (!sp) continue;
-    const rawAmtMatch = sp.quote.match(/[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?/);
-    const rawAmount = rawAmtMatch ? normalizeCurrency(rawAmtMatch[0]).replace(/,+$/, "") : sp.quote;
-    const isApprox = /\b(about|around|approx|approximately|roughly|estimate|maybe)\b/i.test(sp.quote);
-    const isMax = /\b(max|maximum|cap|ceiling|up\s+to|no\s+more\s+than|at\s+most)\b/i.test(sp.quote);
-    const isConditional = /\b(increase|if\s+necessary|flexible|can\s+stretch|willing\s+to\s+go)\b/i.test(sp.quote);
+    const isConditional = /\b(increase|if\s+necessary|flexible|can\s+stretch|willing\s+to\s+go|still\s+deciding|undecided|not\s+sure)\b/i.test(rawCtx) || m.role === "ambiguous_range";
+    const isMax = m.isMaximum || /\b(max|maximum|cap|ceiling|up\s+to|no\s+more\s+than|at\s+most)\b/i.test(rawCtx);
+    const isApprox = m.isApproximate || /\b(about|around|approx|approximately|roughly|estimate|maybe)\b/i.test(rawCtx);
+    const displayAmt = m.raw.match(/\b(?:k|thousand|lakh|lakhs|lac|lacs|cr|crores?|rupees?|dollars?|pounds?|euros?)\b/i) ? `${formatCurrencyAmount(m.symbol, m.amount)}` : normalizeCurrency(m.raw).replace(/,+$/, "");
+    const tightSpan = sp.start <= m.start && sp.end >= m.end ? sp : makeSpan(text, m.start, m.end);
+    const ifNec = text.slice(m.end, m.end + 14).match(/^\s+if\s+necessary/i);
+    const finalSpan = ifNec ? makeSpan(text, tightSpan.start, m.end + ifNec[0].length) ?? tightSpan : tightSpan;
     budgetMatches.push({
-      span: sp,
-      clause: sp.quote,
+      span: finalSpan,
+      clause: clauseText,
       isMax,
       isApprox,
       isConditional,
-      amount: parseAmountNumeric(rawAmount),
-      rawAmount
+      isAmbiguous: m.role === "ambiguous_range",
+      amount: m.amount,
+      rawAmount: displayAmt,
+      symbol: m.symbol
     });
   }
+  if (budgetMatches.length < 2) {
+    const legacyBudgetRe = /\b((?:max(?:imum)?\s+)?budget(?:\s+cap|\s+ceiling)?\s*(?:is|of|:)?\s*(?:about|around|approx(?:imately)?|roughly|up\s+to)?\s*[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?|increase\s+(?:it\s+)?to\s+[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?(?:\s+if\s+necessary)?|up\s+to\s+[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?|(?:around|approx(?:imately)?|roughly)\s+[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?|[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?\s*(?:max(?:imum)?|budget|cap))/gi;
+    let bm;
+    while ((bm = legacyBudgetRe.exec(text)) !== null) {
+      const trimmedMatch = bm[0].replace(/[\s,.;:]+$/, "");
+      const sp = makeSpan(text, bm.index, bm.index + trimmedMatch.length);
+      if (!sp) continue;
+      const amtNum = parseAmountNumeric(sp.quote);
+      if (budgetMatches.some((x) => x.amount === amtNum)) continue;
+      const isNonBudget = allMoney.some(
+        (mm) => mm.start >= sp.start && mm.end <= sp.end && mm.role !== "unknown" && mm.role !== "project_budget" && mm.role !== "revised_budget" && mm.role !== "ambiguous_range"
+      );
+      if (isNonBudget) continue;
+      const rawAmtMatch = sp.quote.match(/[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?/);
+      const rawAmount = rawAmtMatch ? normalizeCurrency(rawAmtMatch[0]).replace(/,+$/, "") : sp.quote;
+      budgetMatches.push({
+        span: sp,
+        clause: sp.quote,
+        isMax: /\b(max|maximum|cap|ceiling|up\s+to|no\s+more\s+than|at\s+most)\b/i.test(sp.quote),
+        isApprox: /\b(about|around|approx|approximately|roughly|estimate|maybe)\b/i.test(sp.quote),
+        isConditional: /\b(increase|if\s+necessary|flexible|can\s+stretch|willing\s+to\s+go)\b/i.test(sp.quote),
+        isAmbiguous: false,
+        amount: amtNum,
+        rawAmount,
+        symbol: rawAmount[0] ?? "\u20B9"
+      });
+    }
+    budgetMatches.sort((a, b) => a.span.start - b.span.start);
+  }
   const uniqueAmounts = [...new Set(budgetMatches.map((b) => b.amount))];
+  const hasAmbiguousBudget = budgetMatches.some((b) => b.isAmbiguous);
   const hasConditionalBudget = budgetMatches.length >= 2 && uniqueAmounts.length >= 2 && budgetMatches.some((b) => b.isConditional);
-  if (hasConditionalBudget) {
+  if (hasAmbiguousBudget && uniqueAmounts.length >= 2) {
+    const first = budgetMatches[0];
+    const second = budgetMatches.find((b) => b.amount !== first.amount) ?? budgetMatches[1];
+    addFinding({
+      id: "budget-cap",
+      category: "Commercial Constraint",
+      title: "Maximum budget",
+      value: `${first.rawAmount} or ${second.rawAmount} (undecided \u2014 confirm firm budget)`,
+      status: "unclear",
+      scope: "included",
+      evidence: [first.span, second.span],
+      explanation: `Client has not finalized the budget between ${first.rawAmount} and ${second.rawAmount}. Confirm the approved amount before finalizing scope.`,
+      kind: "constraint"
+    });
+  } else if (hasConditionalBudget) {
     addFinding({
       id: "budget-cap",
       category: "Commercial Constraint",
@@ -1363,7 +1837,7 @@ function analyseLocal(originalText) {
 }
 function splitSubClauses(clause, baseOffset) {
   const result = [];
-  const re = /,\s*but\b|\bbut\b|\bhowever\b/gi;
+  const re = /,\s*(?:but|however|yet)\b|\b(?:but|however|yet)\b/gi;
   let last = 0;
   let m;
   while ((m = re.exec(clause)) !== null) {
@@ -2148,8 +2622,8 @@ async function callGeminiScopeComparison(input, signal) {
 }
 
 // server/hybridAnalyzer.ts
-var NEGATION_PATTERN = /\b(don['’]?t\s+want|do\s+not\s+want|don['’]?t\s+need|do\s+not\s+need|no\s+online\s+payment|not\s+needed|not\s+required|without\s+(?:any\s+)?\w+|exclude|excluding|skip\s+\w+|avoid\s+\w+|never\s+include)\b/i;
-var FUTURE_PATTERN = /\b(in\s+the\s+future|maybe\s+(?:we\s+can\s+)?add|maybe\s+later|phase\s*2|version\s*2|v2\b|next\s+version|later\s+on|eventually|someday|might\s+add|down\s+the\s+line|future\s+enhancement)\b/i;
+var NEGATION_PATTERN = /\b(don['’]?t\s+(?:want|need|add|include|allow)|do\s+not\s+(?:want|need|add|include|allow)|no\s+online\s+payment|not\s+needed|not\s+required|no\s+longer\s+(?:needed|required)|without\s+(?:any\s+)?\w+|exclude|excluding|skip\s+\w+|avoid\s+(?:adding\s+)?\w+|never\s+(?:include|add|allow|have\s+to))\b/i;
+var FUTURE_PATTERN = /\b(in\s+the\s+future|next\s+year|next\s+phase|next\s+release|maybe\s+(?:we\s+can\s+)?add|maybe\s+later|phase\s*2|version\s*2|v2\b|next\s+version|later\s+on|eventually|someday|might\s+add|down\s+the\s+line|future\s+enhancement)\b/i;
 var CONDITIONAL_PATTERN = /\b(if\s+necessary|if\s+needed|if\s+possible|depending\s+on|subject\s+to|only\s+if|provided\s+that|unless\s+\w+|up\s+to\s+[\d₹$£€.,]+(?:\s*(?:k|lakh|lakhs|cr|crore))?\s+if)\b/i;
 var CLIENT_SUPPLIED_PATTERN = /\b(i\s+will\s+provide|we\s+will\s+provide|i['’]ll\s+provide|we['’]ll\s+provide|i\s+will\s+send|we\s+will\s+send|we['’]ll\s+send|i['’]ll\s+share|we['’]ll\s+share|client\s+will\s+(?:provide|supply|share)|i\s+already\s+have|we\s+already\s+have)\b/i;
 var VAGUE_TIMELINE_PATTERN = /\b(asap|as\s+soon\s+as\s+possible|urgent(?:ly)?|immediately|right\s+away|soon|quickly|yesterday)\b/i;
@@ -2266,7 +2740,7 @@ function isSubstantialDuplicate(a, b) {
   }
   const valueA = normalizeToken(a.value);
   const valueB = normalizeToken(b.value);
-  const pairTokens = ["logo", "product description", "contact form", "razorpay", "payment", "chatbot", "mobile app", "photo"];
+  const pairTokens = ["logo", "product description", "contact form", "razorpay", "payment", "chatbot", "mobile app", "photo", "gallery", "admin dashboard", "admin panel"];
   for (const tok of pairTokens) {
     const aHas = titleA.includes(tok) || valueA.includes(tok);
     const bHas = titleB.includes(tok) || valueB.includes(tok);
@@ -2313,10 +2787,12 @@ function verifySingleGeminiFinding(raw, originalText, index) {
       explanation = `${explanation} Source phrase indicates future or optional intent rather than committed scope.`;
     }
   }
-  if (spans.length > 0 && scope === "included" && status === "confirmed" && !raw.conflictGroup && NEGATION_PATTERN.test(combinedQuote)) {
+  const quoteIntent = spans.length > 0 ? classifyClauseIntent(combinedQuote) : null;
+  const isRetainOrNegRemove = Boolean(quoteIntent && (quoteIntent.isNegatedRemove || quoteIntent.isRetain && !quoteIntent.isRemove));
+  if (spans.length > 0 && scope === "included" && status === "confirmed" && !raw.conflictGroup && !isRetainOrNegRemove && (NEGATION_PATTERN.test(combinedQuote) || quoteIntent?.isNegatedAdd)) {
     scope = "excluded";
     downgraded = true;
-    if (!/exclu|negat|not included|don't want|without/i.test(explanation)) {
+    if (!/exclu|negat|not included|don't want|without|do not add/i.test(explanation)) {
       explanation = `${explanation} Source phrase expresses an exclusion or negative requirement.`;
     }
   }
@@ -2533,7 +3009,7 @@ var SPECIFIC_DATE_RE = /\b(\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?|
 var CURRENCY_RE = /(?:₹|rs\.?|inr|\$|usd|£|gbp|€|eur)\s*([\d,]+(?:\.\d{1,2})?(?:\s*(?:k|lakh|lakhs|lac|lacs|cr|crore))?)|([\d,]+(?:\.\d{1,2})?)\s*(?:rs\.?|inr|usd|rupees?|dollars?|pounds?|euros?)/i;
 var CONDITIONAL_RE = /\b(if\s+needed|if\s+necessary|if\s+possible|if\s+required|could\s+increase|might\s+increase|depending\s+on|subject\s+to|only\s+if|provided\s+that|unless\s+\w+|maybe\s+by|probably|tentative(?:ly)?|we\s+might|can\s+stretch)\b/i;
 var FUTURE_RE = /\b(in\s+the\s+future|next\s+year|maybe\s+(?:we\s+can\s+)?add|maybe\s+later|phase\s*2|version\s*2|v2\b|next\s+version|later\s+on|eventually|someday|might\s+add|down\s+the\s+line|future\s+enhancement|future\s+scope)\b/i;
-var NEGATION_PAYMENT_RE = /\b(?:do\s+not|don['’]?t|no|skip|exclude|without|not)\s+(?:need|want|require|include|any|online)?\s*(?:online\s+)?(?:payments?|razorpay|stripe|paypal|upi|payment\s+gateway|checkout)\b|\b(?:no\s+online\s+payments?|no\s+payment\s+gateway|skip\s+payments?|payments?\s+(?:not\s+needed|not\s+required|excluded|later\s+only))\b/i;
+var NEGATION_PAYMENT_RE = /\b(?:do\s+not|don['’]?t|no|skip|exclude|without|not)\s+(?:need|want|require|include|allow|accept|any|online)?\s*(?:online\s+)?(?:payments?|razorpay|stripe|paypal|upi|payment\s+gateway|checkout)\b|\b(?:no\s+online\s+payments?|no\s+payment\s+gateway|skip\s+payments?|payments?\s+(?:not\s+needed|not\s+required|excluded|later\s+only))\b/i;
 var POSITIVE_PAYMENT_RE = /\b(?:need|want|include|add|enable|accept|integrate|use|require)\s+(?:online\s+)?(?:payments?|razorpay|stripe|paypal|upi|payment\s+gateway|checkout)\b/i;
 var VAGUE_DESIGN_RE = /\b(modern|premium|professional|sleek|clean|minimal(?:ist)?|nice|stylish|eye[- ]catching|user[- ]friendly|cool|fresh|attractive|luxury|simple)\b/i;
 var CONCRETE_DESIGN_RE = /(#[0-9a-f]{3,6}\b|\bfigma\b|https?:\/\/|\breference\b|\bpalette\b|\bfont\b|\bbrand\s+guideline|\btypography\b|\bcolours?\b|\bcolors?\b)/i;
@@ -2683,6 +3159,21 @@ function extractNamedPages(text) {
   return entries.sort((a, b) => a.s - b.s).map((x) => x.label);
 }
 function normalizeCurrencyAmount(text) {
+  const mentions = extractMonetaryMentions(text);
+  const budgets = selectProjectBudgetMentions(mentions);
+  if (budgets.length > 0) {
+    const revised = budgets.filter((mm) => mm.role === "revised_budget");
+    const chosen = revised[revised.length - 1] ?? budgets[budgets.length - 1];
+    if (chosen.role === "ambiguous_range") {
+      return { display: chosen.raw, numeric: null };
+    }
+    return {
+      display: formatCurrencyAmount(chosen.symbol, chosen.amount),
+      numeric: chosen.amount
+    };
+  }
+  const hasNonBudgetOnly = mentions.length > 0 && mentions.every((mm) => mm.role !== "unknown");
+  if (hasNonBudgetOnly) return null;
   const m = CURRENCY_RE.exec(text);
   if (!m) return null;
   const full = m[0].trim();
@@ -2861,7 +3352,8 @@ function analyseReplyLocal(input) {
       );
       continue;
     }
-    if (NEGATION_PAYMENT_RE.test(t)) {
+    const clauseIntent = classifyClauseIntent(t);
+    if (NEGATION_PAYMENT_RE.test(t) && !clauseIntent.isNegatedRemove && !(clauseIntent.isRetain && !clauseIntent.isRemove)) {
       const payFinding = findFinding(
         findings,
         (f) => f.id.includes("payment") || /\b(payment|razorpay|stripe|paypal|upi|checkout|gateway)\b/i.test(`${f.title} ${f.value}`)
@@ -2892,7 +3384,7 @@ function analyseReplyLocal(input) {
       );
       continue;
     }
-    if (POSITIVE_PAYMENT_RE.test(t)) {
+    if (POSITIVE_PAYMENT_RE.test(t) && !clauseIntent.isNegatedAdd) {
       const payFinding = findFinding(
         findings,
         (f) => f.id.includes("payment") || /\b(payment|razorpay|stripe|paypal|upi|checkout|gateway)\b/i.test(`${f.title} ${f.value}`)
@@ -3302,6 +3794,16 @@ function normalizeKey(value) {
 }
 var HYBRID_CURRENCY_RE = /(?:₹|rs\.?|inr|\$|usd|£|gbp|€|eur)\s*([\d,]+(?:\.\d{1,2})?(?:\s*(?:k|lakh|lakhs|lac|lacs|cr|crore))?)|([\d,]+(?:\.\d{1,2})?)\s*(?:rs\.?|inr|usd|rupees?|dollars?|pounds?|euros?)/i;
 function extractNumericAmount(text) {
+  const mentions = extractMonetaryMentions(text);
+  const budgets = selectProjectBudgetMentions(mentions);
+  if (budgets.length > 0) {
+    const revised = budgets.filter((m2) => m2.role === "revised_budget");
+    const chosen = revised[revised.length - 1] ?? budgets[budgets.length - 1];
+    if (chosen.role === "ambiguous_range") return null;
+    return chosen.amount;
+  }
+  const hasNonBudgetOnly = mentions.length > 0 && mentions.every((m2) => m2.role !== "unknown");
+  if (hasNonBudgetOnly) return null;
   const m = HYBRID_CURRENCY_RE.exec(text);
   if (!m) return null;
   const full = m[0];
@@ -3584,27 +4086,24 @@ var NUMBER_WORDS = {
   fifteen: 15,
   twenty: 20
 };
-var CONDITIONAL_RE3 = /\b(if\s+(?:possible|needed|necessary|we\s+can|budget\s+allows|time\s+allows|cost\s+is|price\s+is|it\s+costs|it\s+stays|it's\s+under|under\s+[₹$£€]|within\s+budget|affordable)|depending\s+on|subject\s+to|provided\s+that|assuming\s+that|only\s+if|as\s+long\s+as|would\s+like\s+if)\b/i;
-var FUTURE_RE3 = /\b(maybe\s+(?:later|in\s+the\s+future|next\s+phase)|later\s+on|phase\s*2|phase\s*two|version\s*2|v2\b|next\s+phase|future\s+(?:enhancement|phase|update|version|scope)|eventually|down\s+the\s+road|not\s+now.*later|could\s+add\s+later|nice\s+to\s+have\s+later|for\s+a\s+future\s+release|keep\s+in\s+mind\s+for\s+later)\b/i;
+var CONDITIONAL_RE3 = /\b(if\s+(?:possible|needed|necessary|we\s+can|budget\s+(?:allows|permits)|time\s+(?:allows|permits)|cost\s+is|price\s+is|it\s+costs|it\s+stays|it's\s+under|under\s+[₹$£€]|less\s+than|below|within\s+budget|affordable)|depending\s+on|subject\s+to|provided\s+that|assuming\s+that|only\s+if|as\s+long\s+as|would\s+like\s+if)\b/i;
+var FUTURE_RE3 = /\b(maybe\s+(?:later|in\s+the\s+future|next\s+phase|next\s+year)|later\s+on|next\s+year|phase\s*2|phase\s*two|version\s*2|v2\b|next\s+phase|next\s+release|future\s+(?:enhancement|phase|update|version|scope|release)|eventually|down\s+the\s+road|not\s+now.*later|could\s+add\s+later|nice\s+to\s+have\s+later|for\s+a\s+(?:future|later)\s+release|keep\s+in\s+mind\s+for\s+later|in\s+the\s+future)\b/i;
 var VAGUE_RE = /\b(something\s+nice|make\s+it\s+better|modern|premium|very\s+fast|asap|as\s+soon\s+as\s+possible|maybe|perhaps|possibly|kind\s+of|sort\s+of|some\s+extra|additional\s+features?|more\s+stuff|looks?\s+good|nicer|simpler|a\s+few\s+more)\b/i;
-var REMOVE_RE = /\b(remove|delete|drop|exclude|cancel|scrap|omit|skip|take\s+out|no\s+longer\s+(?:needed|required|want)|don'?t\s+need\s+(?:it\s+|that\s+|the\s+)?(?:anymore|any\s+more)|do\s+not\s+need\s+(?:it\s+|that\s+|the\s+)?(?:anymore|any\s+more)|without\s+(?:the\s+)?|no\s+(?:need\s+for\s+)?)\b/i;
-var MODIFY_RE = /\b(change\s+(?:from|it\s+to|the\s+)|increase\s+(?:it\s+|the\s+|budget\s+|to\s+)|reduce\s+(?:it\s+|the\s+|budget\s+|to\s+)|raise\s+(?:it\s+|the\s+|budget\s+|to\s+)|lower\s+(?:it\s+|the\s+|budget\s+|to\s+)|expand\s+(?:to|from)|extend\s+(?:to|deadline|timeline)|move\s+(?:the\s+)?(?:launch|deadline|date)|push\s+(?:the\s+)?(?:launch|deadline|date)|bring\s+forward|replace\s+|instead\s+of|actually[, ]|make\s+it\s+|switch\s+(?:from|to)|update\s+(?:from|to|the)|revise\s+(?:to|the)|now\s+(?:need|want|make\s+it|is|it'?s))\b/i;
-var ADD_RE = /\b(also\s+(?:add|include|need|want|build)|add\s+(?:a\s+|an\s+|the\s+)?|include\s+(?:a\s+|an\s+|the\s+)?|please\s+(?:add|include|integrate|build|create)|need\s+(?:a\s+|an\s+|the\s+)?new\s+|can\s+(?:we|you)\s+(?:also\s+)?add|want\s+to\s+add|integrate\s+|plus\s+(?:a\s+|an\s+|the\s+)?|new\s+feature|extra\s+page)\b/i;
 var EQUIVALENT_TERM_GROUPS = [
   ["contact form", "enquiry form", "inquiry form", "reach out form"],
-  ["gallery", "photo gallery", "image gallery", "portfolio gallery"],
-  ["payment gateway", "online payment", "online payments", "razorpay", "stripe", "checkout payment"],
+  ["gallery", "photo gallery", "image gallery", "portfolio gallery", "product gallery"],
+  ["payment gateway", "online payment", "online payments", "razorpay", "stripe", "paypal", "upi", "checkout payment"],
   ["blog", "news", "articles", "journal"],
   ["faq", "faqs", "frequently asked questions"],
   ["whatsapp button", "whatsapp chat", "whatsapp widget"],
-  ["admin panel", "dashboard", "cms", "content management"],
+  ["admin panel", "admin dashboard", "dashboard", "cms", "content management"],
   ["chatbot", "ai chatbot", "live chat"]
 ];
 var PAYMENT_KEYWORDS = ["payment", "payments", "razorpay", "stripe", "paypal", "upi", "checkout", "cart", "online ordering"];
 var FEATURE_NOUNS = [
   { key: "blog", pattern: /\bblog\b/i, label: "Blog page", category: "Content & Features", kind: "feature" },
   { key: "faq", pattern: /\bfaq(?:s)?\b/i, label: "FAQ page", category: "Content & Features", kind: "feature" },
-  { key: "gallery", pattern: /\b(?:photo\s+|image\s+)?gallery\b/i, label: "Gallery page", category: "Information Architecture", kind: "feature" },
+  { key: "gallery", pattern: /\b(?:(?:product|photo|image|portfolio)\s+)?gallery(?:\s+(?:page|section))?\b/i, label: "Gallery", category: "Information Architecture", kind: "feature" },
   { key: "about", pattern: /\babout(?:\s+us)?\s+page\b/i, label: "About page", category: "Information Architecture", kind: "feature" },
   { key: "menu", pattern: /\bmenu(?:\s+page)?\b/i, label: "Menu page", category: "Information Architecture", kind: "feature" },
   { key: "services", pattern: /\bservices(?:\s+page)?\b/i, label: "Services page", category: "Information Architecture", kind: "feature" },
@@ -3612,39 +4111,37 @@ var FEATURE_NOUNS = [
   { key: "testimonials", pattern: /\btestimonials?\b/i, label: "Testimonials section", category: "Content & Features", kind: "feature" },
   { key: "razorpay", pattern: /\brazorpay\b/i, label: "Razorpay payment integration", category: "Payments & Integrations", kind: "feature" },
   { key: "stripe", pattern: /\bstripe\b/i, label: "Stripe payment integration", category: "Payments & Integrations", kind: "feature" },
+  { key: "paypal", pattern: /\bpaypal\b/i, label: "PayPal payment integration", category: "Payments & Integrations", kind: "feature" },
+  { key: "upi", pattern: /\bupi(?:\s+payments?)?\b/i, label: "UPI payment integration", category: "Payments & Integrations", kind: "feature" },
+  { key: "payment_gateway", pattern: /\bpayment\s+gateway\b/i, label: "Payment gateway", category: "Payments & Integrations", kind: "feature" },
   { key: "online_payment", pattern: /\bonline\s+payments?\b/i, label: "Online payments", category: "Payments & Integrations", kind: "feature" },
   { key: "ecommerce", pattern: /\b(?:online\s+ordering|shopping\s+cart|e-?commerce\s+checkout)\b/i, label: "Online ordering / cart", category: "Payments & Integrations", kind: "feature" },
   { key: "whatsapp", pattern: /\bwhatsapp(?:\s+(?:button|chat|widget|integration|link))?\b/i, label: "WhatsApp chat integration", category: "Integrations", kind: "feature" },
-  { key: "chatbot", pattern: /\b(?:ai\s+)?chat\s*bot\b/i, label: "AI chatbot", category: "Future / Optional Scope", kind: "future" },
-  { key: "mobile_app", pattern: /\bmobile\s+app(?:lication)?\b/i, label: "Mobile application", category: "Future / Optional Scope", kind: "future" },
+  { key: "chatbot", pattern: /\b(?:ai\s+)?chat\s*bot\b/i, label: "AI chatbot", category: "Functional Requirement", kind: "feature" },
+  { key: "mobile_app", pattern: /\bmobile\s+app(?:lication)?\b/i, label: "Mobile application", category: "Platform Scope", kind: "feature" },
+  { key: "login", pattern: /\b(?:log\s*in|sign\s*in|user\s+auth(?:entication)?|authentication|user\s+accounts?)\b/i, label: "User login / authentication", category: "Functional Requirement", kind: "feature" },
   { key: "multilingual", pattern: /\b(?:multi-?lingual|multiple\s+languages?|telugu|hindi|tamil|spanish|french)\b/i, label: "Multilingual support", category: "Functional Requirement", kind: "feature" },
   { key: "seo", pattern: /\bseo(?:\s+setup|\s+optimisation|\s+optimization)?\b/i, label: "SEO optimization", category: "Technical Requirements", kind: "feature" },
   { key: "booking", pattern: /\b(?:table\s+)?booking(?:\s+system|\s+form)?\b/i, label: "Online booking system", category: "Functional Requirement", kind: "feature" },
-  { key: "admin_panel", pattern: /\b(?:admin\s+(?:panel|dashboard)|cms)\b/i, label: "Admin panel / CMS", category: "Technical Requirements", kind: "feature" },
+  { key: "admin_panel", pattern: /\b(?:admin\s+(?:panel|dashboard)|cms|dashboard)\b/i, label: "Admin panel / CMS", category: "Technical Requirements", kind: "feature" },
   { key: "contact_form", pattern: /\b(?:contact|enquir(?:y|ies)|inquir(?:y|ies))\s+form\b/i, label: "Contact / Enquiry form", category: "Functional Requirement", kind: "feature" },
   { key: "newsletter", pattern: /\bnewsletter(?:\s+signup|\s+form)?\b/i, label: "Newsletter signup", category: "Functional Requirement", kind: "feature" },
   { key: "map", pattern: /\bgoogle\s+maps?(?:\s+embed|\s+integration)?\b/i, label: "Google Maps integration", category: "Integrations", kind: "feature" },
   { key: "hosting", pattern: /\b(?:domain|hosting|deployment)\b/i, label: "Domain & hosting ownership", category: "Infrastructure", kind: "responsibility" },
   { key: "photos", pattern: /\b(?:photos?|photography|product\s+images?|images?)\b/i, label: "Photography assets", category: "Client Responsibility", kind: "responsibility" }
 ];
-function extractCurrencyAmounts(text) {
-  const results = [];
-  const re = /(₹|\$|£|€|\bINR\b|\bUSD\b|\bGBP\b|\bEUR\b|\bRs\.?)\s*([\d,]+(?:\.\d{1,2})?)\s*(k|lakh|lakhs|thousand)?/gi;
-  let m;
-  while ((m = re.exec(text)) !== null) {
-    let symbol = m[1];
-    if (/^(?:INR|Rs\.?)$/i.test(symbol)) symbol = "\u20B9";
-    else if (/^USD$/i.test(symbol)) symbol = "$";
-    else if (/^GBP$/i.test(symbol)) symbol = "\xA3";
-    else if (/^EUR$/i.test(symbol)) symbol = "\u20AC";
-    let amount = Number(m[2].replace(/,/g, ""));
-    if (Number.isNaN(amount)) continue;
-    const suffix = (m[3] ?? "").toLowerCase();
-    if (suffix === "k" || suffix === "thousand") amount *= 1e3;
-    else if (suffix.startsWith("lakh")) amount *= 1e5;
-    results.push({ symbol, amount, raw: m[0].trim() });
+function getCanonicalContradictionKey(featKey) {
+  if (featKey === "online_payment" || featKey === "payment_gateway" || featKey === "razorpay" || featKey === "stripe" || featKey === "paypal" || featKey === "upi") {
+    return "payments";
   }
-  return results;
+  return featKey;
+}
+function extractCurrencyAmounts(text) {
+  return extractMonetaryMentions(text).map((m) => ({
+    symbol: m.symbol,
+    amount: m.amount,
+    raw: m.raw
+  }));
 }
 function extractPageCount2(text) {
   const toMatch = text.match(
@@ -3661,6 +4158,21 @@ function extractPageCount2(text) {
   );
   if (wordMatch) return NUMBER_WORDS[wordMatch[1].toLowerCase()] ?? null;
   return null;
+}
+function extractAllPageCounts(text) {
+  if (/\bfrom\s+(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\s*(?:[-\s]?pages?)?\s+to\s+(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\s*[-\s]?\s*pages?\b/i.test(text)) {
+    const target = extractPageCount2(text);
+    return target !== null ? [target] : [];
+  }
+  const counts = [];
+  const re = /\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\s*[-\s]?\s*pages?\b/gi;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const raw = m[1].toLowerCase();
+    const num = /^\d+$/.test(raw) ? Number(raw) : NUMBER_WORDS[raw] ?? null;
+    if (num !== null) counts.push(num);
+  }
+  return counts;
 }
 function extractRevisionCount(text) {
   const digitMatch = text.match(/\b(\d{1,2})\s*(?:rounds?\s+of\s+)?revisions?\b/i);
@@ -3684,45 +4196,7 @@ function formatAmount(symbol, amount) {
   return `${symbol}${amount.toLocaleString("en-IN")}`;
 }
 function splitChangeClauses(text) {
-  const clauses = [];
-  const sepRe = /[\n.;!?]+|\s+(?:also|and\s+also|furthermore|additionally|however|but|plus)\s+/gi;
-  let lastEnd = 0;
-  let m;
-  const pushSlice = (rawStart, rawEnd) => {
-    const raw = text.slice(rawStart, rawEnd);
-    const trimmed = raw.trim();
-    if (!trimmed || trimmed.length < 3) return;
-    const leadWs = raw.indexOf(trimmed);
-    const start = rawStart + leadWs;
-    const end = start + trimmed.length;
-    clauses.push({ text: trimmed, start, end });
-  };
-  while ((m = sepRe.exec(text)) !== null) {
-    pushSlice(lastEnd, m.index);
-    const matched = m[0].trim().toLowerCase();
-    if (matched === "however" || matched === "but" || matched === "also" || matched === "plus" || matched === "additionally" || matched === "furthermore") {
-      const kwStart = m.index + m[0].toLowerCase().indexOf(matched);
-      lastEnd = kwStart;
-    } else {
-      lastEnd = m.index + m[0].length;
-    }
-  }
-  pushSlice(lastEnd, text.length);
-  const refined = [];
-  for (const c of clauses) {
-    const subSplit = c.text.match(/^(.{12,}?),\s+(?:and\s+)?((?:add|remove|delete|drop|exclude|change|increase|reduce|raise|replace|include|keep|don'?t|do\s+not|we\s+need|we\s+also|please|maybe|if)\b.+)$/i);
-    if (subSplit) {
-      const first = subSplit[1].trim();
-      const second = subSplit[2].trim();
-      const firstStart = c.start + c.text.indexOf(first);
-      const secondStart = c.start + c.text.indexOf(second, first.length);
-      refined.push({ text: first, start: firstStart, end: firstStart + first.length });
-      refined.push({ text: second, start: secondStart, end: secondStart + second.length });
-    } else {
-      refined.push(c);
-    }
-  }
-  return refined;
+  return splitSemanticClauses(text);
 }
 function makeEvidenceSpan(sourceText, quote, start, end, label, sourceType, sourceId) {
   const verified = verifyScopeEvidenceSpan(sourceText, { quote, start, end, label }, sourceType, sourceId);
@@ -3935,22 +4409,60 @@ function compareScopeLocal(input) {
   const allCurrencies = extractCurrencyAmounts(trimmed);
   const allPageCounts = [];
   const allBudgetValues = [];
-  for (const clause of clauses) {
-    const cLow = clause.text.toLowerCase();
-    const isConditional = CONDITIONAL_RE3.test(clause.text);
-    const isFuture = FUTURE_RE3.test(clause.text);
-    const isVague = VAGUE_RE.test(clause.text);
-    const isRemove = REMOVE_RE.test(clause.text);
-    const isModify = MODIFY_RE.test(clause.text);
-    const isAdd = ADD_RE.test(clause.text);
-    const clausePages = extractPageCount2(clause.text);
-    if (clausePages !== null) {
-      allPageCounts.push({ value: clausePages, clauseText: clause.text, start: clause.start, end: clause.end });
+  const recordKeys = /* @__PURE__ */ new Map();
+  const featurePolarityMap = /* @__PURE__ */ new Map();
+  const trackRecord = (partial, dedupKey) => {
+    const beforeLen = changes.length;
+    addRecord(partial, dedupKey);
+    if (changes.length > beforeLen && dedupKey) {
+      recordKeys.set(changes.length - 1, dedupKey);
     }
-    const clauseCurrencies = extractCurrencyAmounts(clause.text);
-    if (clauseCurrencies.length > 0 && /budget|cost|price|cap|max|under|spend|₹|\$|£|€/i.test(clause.text)) {
-      const lastCurr = clauseCurrencies[clauseCurrencies.length - 1];
-      allBudgetValues.push({ ...lastCurr, clauseText: clause.text, start: clause.start, end: clause.end });
+  };
+  for (let clauseIndex = 0; clauseIndex < clauses.length; clauseIndex++) {
+    const clause = clauses[clauseIndex];
+    const cLow = clause.text.toLowerCase();
+    const intent = classifyClauseIntent(clause.text);
+    const isConditional = intent.isConditional || CONDITIONAL_RE3.test(clause.text);
+    const isFuture = intent.isFuture || FUTURE_RE3.test(clause.text);
+    const isVague = intent.isVague || VAGUE_RE.test(clause.text);
+    const isRemove = intent.isRemove;
+    const isModify = intent.isModify;
+    const isAdd = intent.isAdd;
+    const isRetain = intent.isRetain || intent.isNegatedRemove;
+    const isNegatedAdd = intent.isNegatedAdd;
+    const isNegatedBudgetChange = intent.isNegatedBudgetChange;
+    const isNegatedPageChange = /\b(?:do\s+not|don['’]?t|never|cannot|can['’]?t|without)\s+(?:change|modify|increase|reduce|decrease|lower|alter)(?:ing)?\s+(?:the\s+|our\s+)?(?:number\s+of\s+)?(?:\d+\s+)?pages?\b/i.test(
+      clause.text
+    );
+    const clausePages = extractPageCount2(clause.text);
+    const clauseAllPages = extractAllPageCounts(clause.text);
+    if (clauseAllPages.length > 0 && !isNegatedPageChange) {
+      for (const pv of clauseAllPages) {
+        allPageCounts.push({ value: pv, clauseText: clause.text, start: clause.start, end: clause.end });
+      }
+    }
+    const clauseMentions = extractMonetaryMentions(trimmed).filter(
+      (mm) => mm.start >= clause.start && mm.end <= clause.end
+    );
+    const clauseCurrencies = clauseMentions.map((mm) => ({
+      symbol: mm.symbol,
+      amount: mm.amount,
+      raw: mm.raw
+    }));
+    const projectBudgetMentions = selectProjectBudgetMentions(clauseMentions);
+    const nonBudgetMentions = selectNonBudgetCostMentions(clauseMentions);
+    for (const pm of projectBudgetMentions) {
+      if (pm.role === "ambiguous_range" || pm.role === "previous_budget") continue;
+      if (!isNegatedBudgetChange) {
+        allBudgetValues.push({
+          symbol: pm.symbol,
+          amount: pm.amount,
+          raw: pm.raw,
+          clauseText: clause.text,
+          start: clause.start,
+          end: clause.end
+        });
+      }
     }
     const evSpan = (label) => makeEvidenceSpan(changeRequestText, clause.text, clause.start, clause.end, label, "change_request", requestId);
     if (clausePages !== null) {
@@ -3958,11 +4470,13 @@ function compareScopeLocal(input) {
         (f) => f.scope === "included" && (/page\s*count/i.test(f.title) || /\b\d+\s*pages?\b/i.test(f.value))
       );
       const baseCount = basePages ? extractPageCount2(basePages.value) : null;
-      if (basePages && baseCount !== null && baseCount !== clausePages) {
+      if (basePages && (isNegatedPageChange || isRetain && baseCount === clausePages)) {
+        matchedBaselineIds.add(basePages.id);
+      } else if (basePages && baseCount !== null && baseCount !== clausePages) {
         const flags = [];
         if (isConditional) flags.push("conditional", "requires_clarification");
         if (isFuture) flags.push("future", "requires_clarification");
-        addRecord(
+        trackRecord(
           {
             changeType: "MODIFIED",
             flags,
@@ -3990,44 +4504,20 @@ function compareScopeLocal(input) {
         matchedBaselineIds.add(basePages.id);
       }
     }
-    if (clauseCurrencies.length > 0 && /budget|cost|price|cap|max|spend|under|limit|increase|reduce|raise|lower/i.test(clause.text)) {
-      const baseBudget = baseline.findings.find(
-        (f) => f.scope === "included" && (/budget/i.test(f.title) || f.kind === "constraint" && /[₹$£€]/.test(f.value))
-      );
-      const lastCurr = clauseCurrencies[clauseCurrencies.length - 1];
-      const baseCurrs = baseBudget ? extractCurrencyAmounts(baseBudget.value) : [];
-      const baseAmount = baseCurrs[0]?.amount ?? null;
-      const newBudgetStr = formatAmount(lastCurr.symbol, lastCurr.amount);
-      if (isConditional && !/increase|raise|change|update|make\s+it|new\s+budget/i.test(clause.text)) {
-        const mentionedFeature = FEATURE_NOUNS.find((fn) => fn.pattern.test(clause.text));
-        addRecord(
+    const handledThresholdFeatureKeys = /* @__PURE__ */ new Set();
+    const baseBudget = baseline.findings.find(
+      (f) => f.scope === "included" && (/budget/i.test(f.title) || f.kind === "constraint" && /[₹$£€]/.test(f.value))
+    );
+    const baseCurrs = baseBudget ? extractCurrencyAmounts(baseBudget.value) : [];
+    const baseAmount = baseCurrs[0]?.amount ?? null;
+    if (isNegatedBudgetChange && /budget/i.test(clause.text)) {
+      if (baseBudget) {
+        matchedBaselineIds.add(baseBudget.id);
+        trackRecord(
           {
-            changeType: "ADDED",
-            flags: ["conditional", "requires_clarification"],
-            reviewStatus: "needs_clarification",
-            targetTitle: mentionedFeature ? mentionedFeature.label : "Conditional scope request",
-            targetCategory: mentionedFeature ? mentionedFeature.category : "Conditional Request",
-            targetKind: mentionedFeature ? mentionedFeature.kind : "feature",
-            proposedValue: `Conditional on cost threshold (${newBudgetStr}): ${clause.text}`,
-            originalProposedValue: `Conditional on cost threshold (${newBudgetStr}): ${clause.text}`,
-            proposedStatus: "unclear",
-            proposedScope: "optional",
-            evidence: [evSpan("Conditional pricing request")],
-            reason: `Request depends on a price condition (${newBudgetStr}). HaroFree does not invent pricing or auto-add conditional work to the approved scope.`,
-            suggestedClarification: `Would you like a separate quote for ${mentionedFeature ? mentionedFeature.label.toLowerCase() : "this item"} before deciding whether to add it to the approved baseline?`,
-            isConditional: true
-          },
-          `cond-budget-${mentionedFeature?.key ?? normalizeScopeText(clause.text).slice(0, 24)}`
-        );
-      } else if (baseBudget && baseAmount !== null && baseAmount !== lastCurr.amount) {
-        const direction = lastCurr.amount > baseAmount ? "increases" : "reduces";
-        const flags = [];
-        if (isConditional) flags.push("conditional", "requires_clarification");
-        addRecord(
-          {
-            changeType: "MODIFIED",
-            flags,
-            reviewStatus: isConditional ? "needs_clarification" : "pending",
+            changeType: "UNCHANGED",
+            flags: [],
+            reviewStatus: "pending",
             targetFindingId: baseBudget.id,
             targetTitle: baseBudget.title,
             targetCategory: baseBudget.category,
@@ -4035,39 +4525,163 @@ function compareScopeLocal(input) {
             previousValue: baseBudget.value,
             previousStatus: baseBudget.status,
             previousScope: baseBudget.scope,
-            proposedValue: `${newBudgetStr} maximum budget`,
-            originalProposedValue: `${newBudgetStr} maximum budget`,
-            proposedStatus: isConditional ? "unclear" : "confirmed",
+            proposedValue: baseBudget.value,
+            proposedStatus: baseBudget.status,
+            proposedScope: baseBudget.scope,
+            evidence: [evSpan("Budget retained unchanged")],
+            reason: "Explicit instruction to leave the approved budget unchanged.",
+            requiresBudgetReview: false,
+            requiresTimelineReview: false,
+            requiresAcceptanceReview: false
+          },
+          `budget-retain-${baseBudget.id}`
+        );
+      }
+    } else {
+      const ambiguousMentions = projectBudgetMentions.filter((mm) => mm.role === "ambiguous_range");
+      if (ambiguousMentions.length >= 2) {
+        const first = ambiguousMentions[0];
+        const second = ambiguousMentions[ambiguousMentions.length - 1];
+        const aStr = formatCurrencyAmount(first.symbol, first.amount);
+        const bStr = formatCurrencyAmount(second.symbol, second.amount);
+        trackRecord(
+          {
+            changeType: baseBudget ? "MODIFIED" : "ADDED",
+            flags: ["unclear", "requires_clarification"],
+            reviewStatus: "needs_clarification",
+            targetFindingId: baseBudget?.id,
+            targetTitle: baseBudget?.title ?? "Budget constraint",
+            targetCategory: baseBudget?.category ?? "Commercial Constraint",
+            targetKind: "budget",
+            previousValue: baseBudget?.value,
+            previousStatus: baseBudget?.status,
+            previousScope: baseBudget?.scope,
+            proposedValue: `${aStr} or ${bStr} (undecided \u2014 confirm firm budget)`,
+            originalProposedValue: `${aStr} or ${bStr} (undecided \u2014 confirm firm budget)`,
+            proposedStatus: "unclear",
             proposedScope: "included",
-            evidence: [evSpan("Budget change")],
-            reason: `Budget ${direction} from ${formatAmount(baseCurrs[0].symbol, baseAmount)} to ${newBudgetStr}.`,
-            suggestedClarification: `Please confirm the revised budget limit of ${newBudgetStr} and whether any deliverables change alongside it.`,
-            isConditional,
+            evidence: [evSpan("Ambiguous budget statement")],
+            reason: `Budget is not finalized (${aStr} or ${bStr}). HaroFree never silently converts undecided monetary ranges into confirmed amounts.`,
+            suggestedClarification: `Which budget figure is confirmed: ${aStr} or ${bStr}?`,
             requiresBudgetReview: true,
             requiresTimelineReview: false
           },
-          `budget-${lastCurr.amount}`
+          `budget-ambig-${first.amount}-${second.amount}`
         );
-      } else if (baseBudget && baseAmount === lastCurr.amount) {
-        matchedBaselineIds.add(baseBudget.id);
-      } else if (!baseBudget) {
-        addRecord(
-          {
-            changeType: "ADDED",
-            flags: isConditional ? ["conditional", "requires_clarification"] : [],
-            reviewStatus: isConditional ? "needs_clarification" : "pending",
-            targetTitle: "Budget constraint",
-            targetCategory: "Commercial Constraint",
-            targetKind: "budget",
-            proposedValue: `${newBudgetStr} maximum budget`,
-            originalProposedValue: `${newBudgetStr} maximum budget`,
-            proposedStatus: isConditional ? "unclear" : "confirmed",
-            proposedScope: "included",
-            evidence: [evSpan("New budget limit")],
-            reason: `Introduces a budget cap of ${newBudgetStr} where no baseline budget was frozen.`
-          },
-          `budget-add-${lastCurr.amount}`
-        );
+      } else {
+        const revised = projectBudgetMentions.filter((mm) => mm.role === "revised_budget");
+        const direct = projectBudgetMentions.filter((mm) => mm.role === "project_budget");
+        const chosenBudget = revised[revised.length - 1] ?? direct[direct.length - 1] ?? // Fallback ONLY when clause explicitly talks about budget and has NO non-budget role tags
+        (nonBudgetMentions.length === 0 && clauseMentions.length > 0 && /\b(?:budget|cap|max(?:imum)?\s+spend)\b/i.test(clause.text) && clauseMentions.every((mm) => mm.role === "unknown") ? clauseMentions[clauseMentions.length - 1] : void 0);
+        if (chosenBudget) {
+          const newBudgetStr = formatCurrencyAmount(chosenBudget.symbol, chosenBudget.amount);
+          const isBudgetApprox = chosenBudget.isApproximate;
+          const budgetUnclear = isConditional || isBudgetApprox;
+          if (baseBudget && baseAmount !== null && baseAmount !== chosenBudget.amount) {
+            const direction = chosenBudget.amount > baseAmount ? "increases" : "reduces";
+            const flags = [];
+            if (isConditional) flags.push("conditional", "requires_clarification");
+            if (isBudgetApprox) flags.push("unclear", "requires_clarification");
+            trackRecord(
+              {
+                changeType: "MODIFIED",
+                flags,
+                reviewStatus: budgetUnclear ? "needs_clarification" : "pending",
+                targetFindingId: baseBudget.id,
+                targetTitle: baseBudget.title,
+                targetCategory: baseBudget.category,
+                targetKind: "budget",
+                previousValue: baseBudget.value,
+                previousStatus: baseBudget.status,
+                previousScope: baseBudget.scope,
+                proposedValue: `${newBudgetStr} maximum budget`,
+                originalProposedValue: `${newBudgetStr} maximum budget`,
+                proposedStatus: budgetUnclear ? "unclear" : "confirmed",
+                proposedScope: "included",
+                evidence: [evSpan("Budget change")],
+                reason: `Budget ${direction} from ${formatAmount(baseCurrs[0].symbol, baseAmount)} to ${newBudgetStr}.`,
+                suggestedClarification: `Please confirm the revised budget limit of ${newBudgetStr} and whether any deliverables change alongside it.`,
+                isConditional,
+                requiresBudgetReview: true,
+                requiresTimelineReview: false
+              },
+              `budget-${chosenBudget.amount}`
+            );
+          } else if (baseBudget && baseAmount === chosenBudget.amount) {
+            matchedBaselineIds.add(baseBudget.id);
+          } else if (!baseBudget) {
+            trackRecord(
+              {
+                changeType: "ADDED",
+                flags: budgetUnclear ? ["unclear", "requires_clarification"] : [],
+                reviewStatus: budgetUnclear ? "needs_clarification" : "pending",
+                targetTitle: "Budget constraint",
+                targetCategory: "Commercial Constraint",
+                targetKind: "budget",
+                proposedValue: `${newBudgetStr} maximum budget`,
+                originalProposedValue: `${newBudgetStr} maximum budget`,
+                proposedStatus: budgetUnclear ? "unclear" : "confirmed",
+                proposedScope: "included",
+                evidence: [evSpan("New budget limit")],
+                reason: `Introduces a budget cap of ${newBudgetStr} where no baseline budget was frozen.`
+              },
+              `budget-add-${chosenBudget.amount}`
+            );
+          }
+        }
+      }
+      for (const nm of nonBudgetMentions) {
+        const amtStr = formatCurrencyAmount(nm.symbol, nm.amount);
+        if (nm.role === "feature_threshold") {
+          const matchedFeats = dedupePaymentFeatureKeys(
+            FEATURE_NOUNS.filter((fn) => fn.key !== "photos" && fn.key !== "hosting" && fn.pattern.test(clause.text))
+          );
+          const mentionedFeature = matchedFeats[0];
+          if (mentionedFeature) handledThresholdFeatureKeys.add(mentionedFeature.key);
+          trackRecord(
+            {
+              changeType: "ADDED",
+              flags: ["conditional", "requires_clarification"],
+              reviewStatus: "needs_clarification",
+              targetTitle: mentionedFeature ? mentionedFeature.label : "Conditional scope request",
+              targetCategory: mentionedFeature ? mentionedFeature.category : "Conditional Request",
+              targetKind: mentionedFeature ? mentionedFeature.kind : "feature",
+              proposedValue: `Conditional on cost threshold (${amtStr}): ${clause.text}`,
+              originalProposedValue: `Conditional on cost threshold (${amtStr}): ${clause.text}`,
+              proposedStatus: "unclear",
+              proposedScope: "optional",
+              evidence: [evSpan("Conditional pricing request")],
+              reason: `Request depends on a feature-specific cost threshold (${amtStr}), separate from the total project budget. HaroFree does not invent pricing or auto-add conditional work.`,
+              suggestedClarification: `Would you like a separate quote for ${mentionedFeature ? mentionedFeature.label.toLowerCase() : "this item"} against the ${amtStr} limit before adding it to approved scope?`,
+              isConditional: true,
+              requiresBudgetReview: true,
+              requiresTimelineReview: false
+            },
+            `cond-budget-${mentionedFeature?.key ?? normalizeScopeText(clause.text).slice(0, 24)}`
+          );
+        } else {
+          const roleLabel = nm.relatedLabel ?? "Separate cost item";
+          trackRecord(
+            {
+              changeType: "ADDED",
+              flags: nm.role === "optional_cost" ? ["conditional", "requires_clarification"] : [],
+              reviewStatus: nm.role === "optional_cost" ? "needs_clarification" : "pending",
+              targetTitle: roleLabel,
+              targetCategory: "Commercial Constraint",
+              targetKind: "constraint",
+              proposedValue: nm.isMonthly ? `${amtStr}/month (${roleLabel})` : `${amtStr} (${roleLabel})`,
+              originalProposedValue: nm.isMonthly ? `${amtStr}/month (${roleLabel})` : `${amtStr} (${roleLabel})`,
+              proposedStatus: nm.role === "optional_cost" ? "unclear" : "confirmed",
+              proposedScope: nm.role === "optional_cost" ? "optional" : "included",
+              evidence: [evSpan(roleLabel)],
+              reason: `Identified ${roleLabel.toLowerCase()} of ${nm.isMonthly ? `${amtStr}/month` : amtStr}, kept separate from the total project budget.`,
+              isConditional: nm.role === "optional_cost",
+              requiresBudgetReview: true,
+              requiresTimelineReview: false
+            },
+            `cost-${nm.role}-${nm.amount}`
+          );
+        }
       }
     }
     const revCount = extractRevisionCount(clause.text);
@@ -4223,15 +4837,16 @@ function compareScopeLocal(input) {
         );
       }
     }
-    const clauseFeatures = FEATURE_NOUNS.filter((fn) => fn.pattern.test(clause.text));
+    const rawClauseFeatures = FEATURE_NOUNS.filter((fn) => fn.pattern.test(clause.text));
+    const clauseFeatures = dedupePaymentFeatureKeys(rawClauseFeatures);
     const replaceMatch = clause.text.match(/\breplace\s+(?:the\s+)?(.+?)\s+with\s+(?:a\s+|an\s+|the\s+)?(.+?)(?:$|\.|,)/i);
-    if (replaceMatch) {
+    if (replaceMatch && !isRetain && !isNegatedAdd) {
       const oldPart = replaceMatch[1].trim();
       const newPart = replaceMatch[2].trim();
       const oldBase = findBaselineMatch(baseline, oldPart);
       if (oldBase) {
         const eq = isEquivalentWordingPair(`${oldBase.title} ${oldBase.value}`, newPart);
-        addRecord(
+        trackRecord(
           {
             changeType: "MODIFIED",
             flags: eq.matched ? ["equivalent_wording", "requires_clarification"] : [],
@@ -4259,15 +4874,180 @@ function compareScopeLocal(input) {
     }
     for (const feat of clauseFeatures) {
       if (feat.key === "photos" || feat.key === "hosting") continue;
+      if (handledThresholdFeatureKeys.has(feat.key)) continue;
+      const rawMatch = clause.text.match(feat.pattern)?.[0] ?? feat.label;
+      const featLabel = feat.key === "gallery" ? formatGalleryLabel(rawMatch).label : feat.label;
       const baseMatch = baseline.findings.find((f) => {
         const hay = `${f.title} ${f.value}`.toLowerCase();
-        if (feat.key === "online_payment" || feat.key === "razorpay" || feat.key === "stripe" || feat.key === "ecommerce") {
+        if (feat.key === "online_payment" || feat.key === "payment_gateway" || feat.key === "razorpay" || feat.key === "stripe" || feat.key === "paypal" || feat.key === "upi" || feat.key === "ecommerce") {
           return PAYMENT_KEYWORDS.some((kw) => hay.includes(kw));
         }
         return feat.pattern.test(hay);
       });
+      const canonKey = getCanonicalContradictionKey(feat.key);
+      const occs = featurePolarityMap.get(canonKey) ?? [];
+      if (isRetain) {
+        occs.push({
+          polarity: "retain",
+          action: "retain",
+          featKey: feat.key,
+          featLabel,
+          baseMatch,
+          clauseText: clause.text,
+          start: clause.start,
+          end: clause.end,
+          isCorrection: intent.isCorrection,
+          clauseIndex
+        });
+      } else if (isRemove) {
+        occs.push({
+          polarity: "negative",
+          action: "remove",
+          featKey: feat.key,
+          featLabel,
+          baseMatch,
+          clauseText: clause.text,
+          start: clause.start,
+          end: clause.end,
+          isCorrection: intent.isCorrection,
+          clauseIndex
+        });
+      } else if (isNegatedAdd) {
+        occs.push({
+          polarity: "negative",
+          action: "negated_add",
+          featKey: feat.key,
+          featLabel,
+          baseMatch,
+          clauseText: clause.text,
+          start: clause.start,
+          end: clause.end,
+          isCorrection: intent.isCorrection,
+          clauseIndex
+        });
+      } else {
+        occs.push({
+          polarity: "positive",
+          action: "add",
+          featKey: feat.key,
+          featLabel,
+          baseMatch,
+          clauseText: clause.text,
+          start: clause.start,
+          end: clause.end,
+          isCorrection: intent.isCorrection,
+          clauseIndex
+        });
+      }
+      featurePolarityMap.set(canonKey, occs);
+      if (isRetain && !isRemove) {
+        if (baseMatch && baseMatch.scope === "included") {
+          matchedBaselineIds.add(baseMatch.id);
+          trackRecord(
+            {
+              changeType: "UNCHANGED",
+              flags: [],
+              reviewStatus: "pending",
+              targetFindingId: baseMatch.id,
+              targetTitle: baseMatch.title,
+              targetCategory: baseMatch.category,
+              targetKind: baseMatch.kind,
+              previousValue: baseMatch.value,
+              previousStatus: baseMatch.status,
+              previousScope: baseMatch.scope,
+              proposedValue: baseMatch.value,
+              proposedStatus: baseMatch.status,
+              proposedScope: baseMatch.scope,
+              evidence: [evSpan("Retained requirement")],
+              reason: `Client explicitly requested keeping "${baseMatch.title}" unchanged.`,
+              requiresBudgetReview: false,
+              requiresTimelineReview: false,
+              requiresAcceptanceReview: false
+            },
+            `retain-${baseMatch.id}`
+          );
+        }
+        continue;
+      }
+      if (isNegatedAdd && !isRemove) {
+        if (baseMatch && baseMatch.scope === "excluded") {
+          matchedBaselineIds.add(baseMatch.id);
+          trackRecord(
+            {
+              changeType: "UNCHANGED",
+              flags: [],
+              reviewStatus: "pending",
+              targetFindingId: baseMatch.id,
+              targetTitle: baseMatch.title,
+              targetCategory: baseMatch.category,
+              targetKind: baseMatch.kind,
+              previousValue: baseMatch.value,
+              previousStatus: baseMatch.status,
+              previousScope: "excluded",
+              proposedValue: baseMatch.value,
+              proposedStatus: baseMatch.status,
+              proposedScope: "excluded",
+              evidence: [evSpan("Consistent exclusion")],
+              reason: `Consistent with the approved baseline exclusion ("${baseMatch.value}").`,
+              requiresBudgetReview: false,
+              requiresTimelineReview: false,
+              requiresAcceptanceReview: false
+            },
+            `excl-keep-${baseMatch.id}`
+          );
+        } else if (baseMatch && baseMatch.scope === "included") {
+          trackRecord(
+            {
+              changeType: "UNCHANGED",
+              flags: ["requires_clarification"],
+              reviewStatus: "needs_clarification",
+              targetFindingId: baseMatch.id,
+              targetTitle: baseMatch.title,
+              targetCategory: baseMatch.category,
+              targetKind: baseMatch.kind,
+              previousValue: baseMatch.value,
+              previousStatus: baseMatch.status,
+              previousScope: baseMatch.scope,
+              proposedValue: `Exclusion requested against baseline "${baseMatch.title}" \u2014 confirm whether to remove`,
+              originalProposedValue: `Exclusion requested against baseline "${baseMatch.title}" \u2014 confirm whether to remove`,
+              proposedStatus: "unclear",
+              proposedScope: baseMatch.scope,
+              evidence: [evSpan("Negated requirement")],
+              reason: `New message negatively references "${baseMatch.title}", which is currently in the approved baseline. Confirm whether to retain or remove it.`,
+              suggestedClarification: `Should "${baseMatch.title}" remain in scope or be formally removed?`,
+              requiresBudgetReview: false,
+              requiresTimelineReview: false,
+              requiresAcceptanceReview: true
+            },
+            `neg-base-${baseMatch.id}`
+          );
+        } else {
+          trackRecord(
+            {
+              changeType: "UNCHANGED",
+              flags: ["requires_clarification"],
+              reviewStatus: "needs_clarification",
+              targetTitle: featLabel,
+              targetCategory: "Explicit Exclusion",
+              targetKind: "exclusion",
+              proposedValue: `Excluded \u2014 do not add ${featLabel}`,
+              originalProposedValue: `Excluded \u2014 do not add ${featLabel}`,
+              proposedStatus: "confirmed",
+              proposedScope: "excluded",
+              evidence: [evSpan("Explicit exclusion")],
+              reason: `Client explicitly requested NOT adding "${featLabel}". No active deliverable added.`,
+              suggestedClarification: `Confirm recording "${featLabel}" as an explicit exclusion in the brief.`,
+              requiresBudgetReview: false,
+              requiresTimelineReview: false,
+              requiresAcceptanceReview: false
+            },
+            `neg-excl-${feat.key}`
+          );
+        }
+        continue;
+      }
       if (baseMatch && baseMatch.scope === "excluded" && !isRemove && !isFuture && /\b(add|include|integrate|enable|want|need|please|build|set\s*up|connect|accept|now)\b/i.test(clause.text)) {
-        addRecord(
+        trackRecord(
           {
             changeType: "MODIFIED",
             flags: isConditional ? ["exclusion_reversal", "conditional", "requires_clarification"] : ["exclusion_reversal", "requires_clarification"],
@@ -4279,13 +5059,13 @@ function compareScopeLocal(input) {
             previousValue: baseMatch.value,
             previousStatus: baseMatch.status,
             previousScope: "excluded",
-            proposedValue: `Include ${feat.label}`,
-            originalProposedValue: `Include ${feat.label}`,
+            proposedValue: `Include ${featLabel}`,
+            originalProposedValue: `Include ${featLabel}`,
             proposedStatus: isConditional ? "unclear" : "confirmed",
             proposedScope: "included",
             evidence: [evSpan("Exclusion reversal")],
             reason: `Reverses an explicit exclusion in the approved baseline ("${baseMatch.value}"). Confirm scope, commercial impact, and timeline before accepting.`,
-            suggestedClarification: `Your approved brief excluded ${baseMatch.title.toLowerCase()}. Would you like to formally bring ${feat.label.toLowerCase()} into scope as a revised baseline?`,
+            suggestedClarification: `Your approved brief excluded ${baseMatch.title.toLowerCase()}. Would you like to formally bring ${featLabel.toLowerCase()} into scope as a revised baseline?`,
             isExclusionReversal: true,
             isConditional,
             requiresBudgetReview: true,
@@ -4297,7 +5077,7 @@ function compareScopeLocal(input) {
         continue;
       }
       if (baseMatch && baseMatch.scope === "included" && isRemove) {
-        addRecord(
+        trackRecord(
           {
             changeType: "REMOVED",
             flags: isConditional ? ["conditional", "requires_clarification"] : [],
@@ -4325,7 +5105,7 @@ function compareScopeLocal(input) {
       if (baseMatch && !isRemove && !isFuture) {
         const eq = isEquivalentWordingPair(`${baseMatch.title} ${baseMatch.value}`, clause.text);
         if (eq.matched) {
-          addRecord(
+          trackRecord(
             {
               changeType: "UNCHANGED",
               flags: ["equivalent_wording", "potential_duplicate", "requires_clarification"],
@@ -4355,7 +5135,7 @@ function compareScopeLocal(input) {
         }
       }
       if (baseMatch && baseMatch.scope === "included" && !isRemove && !isModify && isAdd) {
-        addRecord(
+        trackRecord(
           {
             changeType: "UNCHANGED",
             flags: ["potential_duplicate", "requires_clarification"],
@@ -4371,7 +5151,7 @@ function compareScopeLocal(input) {
             proposedStatus: baseMatch.status,
             proposedScope: baseMatch.scope,
             evidence: [evSpan("Already in baseline")],
-            reason: `"${feat.label}" appears to duplicate an existing approved requirement ("${baseMatch.title}"). Confirm whether extra functionality is requested.`,
+            reason: `"${featLabel}" appears to duplicate an existing approved requirement ("${baseMatch.title}"). Confirm whether extra functionality is requested.`,
             suggestedClarification: `We already have "${baseMatch.title}" in the approved baseline. Did you need additional functionality beyond what was agreed?`,
             requiresBudgetReview: false,
             requiresTimelineReview: false,
@@ -4381,25 +5161,25 @@ function compareScopeLocal(input) {
         );
         continue;
       }
-      if ((isFuture || feat.kind === "future") && !isRemove) {
-        addRecord(
+      if (isFuture && !isRemove) {
+        trackRecord(
           {
             changeType: "ADDED",
             flags: ["future", "requires_clarification"],
             reviewStatus: "needs_clarification",
             targetFindingId: baseMatch?.id,
-            targetTitle: feat.label,
+            targetTitle: featLabel,
             targetCategory: "Future / Optional Scope",
             targetKind: "future",
             previousValue: baseMatch?.value,
             previousScope: baseMatch?.scope,
-            proposedValue: `${feat.label} (future / optional \u2014 not active scope)`,
-            originalProposedValue: `${feat.label} (future / optional \u2014 not active scope)`,
+            proposedValue: `${featLabel} (future / optional \u2014 not active scope)`,
+            originalProposedValue: `${featLabel} (future / optional \u2014 not active scope)`,
             proposedStatus: "unclear",
             proposedScope: "future",
             evidence: [evSpan("Future scope mention")],
             reason: `Mentioned with future or optional phrasing. Kept out of active approved deliverables unless explicitly promoted.`,
-            suggestedClarification: `Should ${feat.label.toLowerCase()} remain in future scope only, or be quoted separately for a later phase?`,
+            suggestedClarification: `Should ${featLabel.toLowerCase()} remain in future scope only, or be quoted separately for a later phase?`,
             isFuture: true,
             requiresBudgetReview: false,
             requiresTimelineReview: false,
@@ -4410,38 +5190,35 @@ function compareScopeLocal(input) {
         continue;
       }
       if (!baseMatch && !isRemove) {
-        if ((feat.key === "online_payment" || feat.key === "razorpay" || feat.key === "stripe") && /\b(no|without|don'?t|do\s+not|exclude|skip)\b/i.test(clause.text)) {
-          continue;
-        }
         const flags = [];
         if (isConditional) flags.push("conditional", "requires_clarification");
         if (isVague) flags.push("unclear", "requires_clarification");
-        addRecord(
+        trackRecord(
           {
             changeType: "ADDED",
             flags,
             reviewStatus: flags.includes("requires_clarification") ? "needs_clarification" : "pending",
-            targetTitle: feat.label,
+            targetTitle: featLabel,
             targetCategory: feat.category,
             targetKind: feat.kind,
-            proposedValue: isConditional ? `${feat.label} (conditional \u2014 confirm before approving)` : feat.label,
-            originalProposedValue: isConditional ? `${feat.label} (conditional \u2014 confirm before approving)` : feat.label,
+            proposedValue: isConditional ? `${featLabel} (conditional \u2014 confirm before approving)` : featLabel,
+            originalProposedValue: isConditional ? `${featLabel} (conditional \u2014 confirm before approving)` : featLabel,
             proposedStatus: isConditional || isVague ? "unclear" : "confirmed",
             proposedScope: isConditional ? "optional" : "included",
             evidence: [evSpan(isConditional ? "Conditional addition" : "New scope addition")],
-            reason: isConditional ? `Conditional request to add "${feat.label}". Kept pending human clarification \u2014 HaroFree does not auto-approve conditional additions.` : `Requests adding "${feat.label}", which is not in the approved baseline.`,
-            suggestedClarification: `Please confirm the exact requirements for ${feat.label.toLowerCase()} and whether it should be added to a revised baseline.`,
+            reason: isConditional ? `Conditional request to add "${featLabel}". Kept pending human clarification \u2014 HaroFree does not auto-approve conditional additions.` : `Requests adding "${featLabel}", which is not in the approved baseline.`,
+            suggestedClarification: `Please confirm the exact requirements for ${featLabel.toLowerCase()} and whether it should be added to a revised baseline.`,
             isConditional
           },
           `add-${feat.key}`
         );
       }
     }
-    if (clauseFeatures.length === 0 && clausePages === null && clauseCurrencies.length === 0 && revCount === null && !dateMention && (isVague || isAdd && /something|extra|more|better|nice|feature|stuff|improve|enhancement/i.test(clause.text))) {
+    if (clauseFeatures.length === 0 && clausePages === null && clauseCurrencies.length === 0 && revCount === null && !dateMention && !isRetain && !isNegatedAdd && !isNegatedBudgetChange && (isVague || isAdd && /something|extra|more|better|nice|feature|stuff|improve|enhancement/i.test(clause.text))) {
       if (/^(hi|hello|hey|thanks|thank\s+you|regards|cheers|best)\b/i.test(cLow) && cLow.length < 40) {
         continue;
       }
-      addRecord(
+      trackRecord(
         {
           changeType: "ADDED",
           flags: ["unclear", "requires_clarification"],
@@ -4460,11 +5237,11 @@ function compareScopeLocal(input) {
         `vague-${normalizeScopeText(clause.text).slice(0, 28)}`
       );
     }
-    if (isRemove && clauseFeatures.length === 0) {
+    if (isRemove && !isRetain && clauseFeatures.length === 0) {
       for (const bf of baseline.findings.filter((f) => f.scope === "included")) {
         const bfWords = bf.title.toLowerCase().split(/\W+/).filter((w) => w.length >= 4);
         if (bfWords.length > 0 && bfWords.some((w) => cLow.includes(w))) {
-          addRecord(
+          trackRecord(
             {
               changeType: "REMOVED",
               flags: isConditional ? ["conditional", "requires_clarification"] : [],
@@ -4489,6 +5266,82 @@ function compareScopeLocal(input) {
         }
       }
     }
+  }
+  for (const [canonKey, occs] of featurePolarityMap.entries()) {
+    const posOcc = occs.find((o) => o.polarity === "positive");
+    const negOcc = occs.find((o) => o.polarity === "negative");
+    const retainOcc = occs.find((o) => o.polarity === "retain");
+    const hasPosVsNeg = Boolean(posOcc && negOcc);
+    const hasRemoveVsRetain = Boolean(negOcc && negOcc.action === "remove" && retainOcc);
+    if (!hasPosVsNeg && !hasRemoveVsRetain) continue;
+    const firstOcc = (hasPosVsNeg ? [posOcc, negOcc] : [negOcc, retainOcc]).sort(
+      (a, b) => a.clauseIndex - b.clauseIndex
+    )[0];
+    const secondOcc = (hasPosVsNeg ? [posOcc, negOcc] : [negOcc, retainOcc]).sort(
+      (a, b) => a.clauseIndex - b.clauseIndex
+    )[1];
+    const conflictingKeys = /* @__PURE__ */ new Set();
+    for (const o of occs) {
+      conflictingKeys.add(`add-${o.featKey}`);
+      conflictingKeys.add(`neg-excl-${o.featKey}`);
+      conflictingKeys.add(`future-${o.featKey}`);
+      if (o.baseMatch) {
+        conflictingKeys.add(`remove-${o.baseMatch.id}`);
+        conflictingKeys.add(`excl-rev-${o.baseMatch.id}`);
+        conflictingKeys.add(`excl-keep-${o.baseMatch.id}`);
+        conflictingKeys.add(`neg-base-${o.baseMatch.id}`);
+        conflictingKeys.add(`retain-${o.baseMatch.id}`);
+        conflictingKeys.add(`dup-${o.baseMatch.id}`);
+      }
+    }
+    for (let idx = changes.length - 1; idx >= 0; idx--) {
+      const k = recordKeys.get(idx);
+      if (k && conflictingKeys.has(k)) {
+        changes.splice(idx, 1);
+        recordKeys.delete(idx);
+        const nextMap = /* @__PURE__ */ new Map();
+        for (const [mIdx, mKey] of recordKeys.entries()) {
+          nextMap.set(mIdx > idx ? mIdx - 1 : mIdx, mKey);
+        }
+        recordKeys.clear();
+        for (const [mIdx, mKey] of nextMap.entries()) {
+          recordKeys.set(mIdx, mKey);
+        }
+        emittedKeys.delete(k);
+      }
+    }
+    const baseTarget = firstOcc.baseMatch ?? secondOcc.baseMatch;
+    const isSelfCorrection = secondOcc.isCorrection;
+    const displayLabel = baseTarget?.title ?? firstOcc.featLabel;
+    addRecord(
+      {
+        changeType: "MODIFIED",
+        flags: ["conflicting", "requires_clarification"],
+        reviewStatus: "needs_clarification",
+        targetFindingId: baseTarget?.id,
+        targetTitle: isSelfCorrection ? `${displayLabel} (correction \u2014 confirm final choice)` : `${displayLabel} contradiction`,
+        targetCategory: baseTarget?.category ?? "Scope Contradiction",
+        targetKind: "conflict",
+        previousValue: baseTarget?.value,
+        previousStatus: baseTarget?.status,
+        previousScope: baseTarget?.scope,
+        proposedValue: isSelfCorrection ? `Correction detected: "${secondOcc.clauseText}" overrides "${firstOcc.clauseText}" \u2014 confirm` : `Conflicting instructions for ${displayLabel} \u2014 human decision required`,
+        originalProposedValue: isSelfCorrection ? `Correction detected: "${secondOcc.clauseText}" overrides "${firstOcc.clauseText}" \u2014 confirm` : `Conflicting instructions for ${displayLabel} \u2014 human decision required`,
+        proposedStatus: "unclear",
+        proposedScope: baseTarget?.scope ?? "optional",
+        evidence: [
+          makeEvidenceSpan(changeRequestText, firstOcc.clauseText, firstOcc.start, firstOcc.end, "Statement A", "change_request", requestId),
+          makeEvidenceSpan(changeRequestText, secondOcc.clauseText, secondOcc.start, secondOcc.end, isSelfCorrection ? "Correction statement" : "Conflicting statement B", "change_request", requestId)
+        ],
+        reason: isSelfCorrection ? `Earlier instruction ("${firstOcc.clauseText}") was contradicted by an explicit correction ("${secondOcc.clauseText}"). Not auto-applied \u2014 confirm the final decision.` : `This request contains contradictory instructions regarding "${displayLabel}". HaroFree will not auto-add or auto-remove it without human clarification.`,
+        suggestedClarification: `Should "${displayLabel}" be included in scope or excluded?`,
+        isConflict: true,
+        requiresBudgetReview: true,
+        requiresTimelineReview: true,
+        requiresAcceptanceReview: true
+      },
+      `conflict-feat-${canonKey}`
+    );
   }
   const uniquePageValues = Array.from(new Set(allPageCounts.map((p) => p.value)));
   if (uniquePageValues.length >= 2) {
@@ -4604,8 +5457,37 @@ function compareScopeLocal(input) {
 }
 
 // server/hybridScopeAnalyzer.ts
-var CONDITIONAL_TEXT_RE = /\b(if\s+(?:possible|needed|necessary|we\s+can|budget\s+allows|time\s+allows|cost\s+is|price\s+is|it\s+costs|under\s+[₹$£€]|within\s+budget|affordable)|depending\s+on|subject\s+to|provided\s+that|only\s+if)\b/i;
-var FUTURE_TEXT_RE = /\b(maybe\s+(?:later|in\s+the\s+future|next\s+phase)|later\s+on|phase\s*2|phase\s*two|version\s*2|v2\b|next\s+phase|future\s+(?:enhancement|phase|update)|eventually|down\s+the\s+road)\b/i;
+var CONDITIONAL_TEXT_RE = /\b(if\s+(?:possible|needed|necessary|we\s+can|budget\s+(?:allows|permits)|time\s+(?:allows|permits)|cost\s+is|price\s+is|it\s+costs|under\s+[₹$£€]|less\s+than|below|within\s+budget|affordable)|depending\s+on|subject\s+to|provided\s+that|only\s+if)\b/i;
+var FUTURE_TEXT_RE = /\b(maybe\s+(?:later|in\s+the\s+future|next\s+phase|next\s+year)|later\s+on|next\s+year|phase\s*2|phase\s*two|version\s*2|v2\b|next\s+phase|next\s+release|future\s+(?:enhancement|phase|update|release)|eventually|down\s+the\s+road|in\s+the\s+future)\b/i;
+var SPECIFIC_PAYMENT_RE = /\b(razorpay|stripe|paypal|upi)\b/i;
+var GENERIC_PAYMENT_RE = /^(?:online\s+payments?|payment\s+gateway|payments?)$/i;
+var TOPIC_SYNONYMS = {
+  gallery: ["gallery", "galleries", "photos", "images", "portfolio", "media"],
+  contact: ["contact", "enquiry", "inquiry", "form", "feedback"],
+  budget: ["budget", "cost", "price", "pricing", "spend", "cap", "limit", "fee", "rs", "inr", "usd", "gbp", "eur", "\u20B9", "$", "\xA3", "\u20AC", "lakh", "thousand"],
+  page: ["page", "pages", "sitemap", "navigation", "nav", "section"],
+  timeline: ["timeline", "deadline", "launch", "date", "schedule", "delivery", "asap", "month", "week", "june", "july", "august", "september", "october", "november", "december", "january", "february", "march", "april", "may"],
+  payment: ["payment", "payments", "pay", "checkout", "razorpay", "stripe", "paypal", "upi", "gateway", "billing"],
+  admin: ["admin", "dashboard", "cms", "backoffice", "panel", "manage"],
+  chatbot: ["chatbot", "chat", "bot", "assistant"],
+  mobile: ["mobile", "ios", "android", "app"],
+  blog: ["blog", "article", "articles", "news", "posts"],
+  faq: ["faq", "faqs", "questions", "help"],
+  login: ["login", "signin", "signup", "auth", "authentication", "account", "accounts", "register"]
+};
+function hasTopicalOverlapWithFinding(quotesText, finding) {
+  const qLow = quotesText.toLowerCase();
+  const fLow = `${finding.title} ${finding.value} ${finding.category}`.toLowerCase();
+  for (const words of Object.values(TOPIC_SYNONYMS)) {
+    const qHit = words.some((w) => w.length <= 2 ? qLow.includes(w) : new RegExp(`\\b${w}\\b`, "i").test(qLow));
+    const fHit = words.some((w) => w.length <= 2 ? fLow.includes(w) : new RegExp(`\\b${w}\\b`, "i").test(fLow));
+    if (qHit && fHit) return true;
+  }
+  const stopWords = /* @__PURE__ */ new Set(["with", "from", "that", "this", "have", "will", "your", "about", "need", "want", "should", "must", "make", "website", "site", "feature", "included", "excluded", "confirmed", "unclear", "pending", "client", "developer", "project", "scope", "constraint", "requirement", "functional", "commercial"]);
+  const qTokens = qLow.replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((t) => t.length >= 4 && !stopWords.has(t));
+  const fTokens = fLow.replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((t) => t.length >= 4 && !stopWords.has(t));
+  return qTokens.some((qt) => fTokens.some((ft) => ft === qt || ft.startsWith(qt.slice(0, 4)) || qt.startsWith(ft.slice(0, 4))));
+}
 function buildSyntheticBaseline(req) {
   const findings = req.baselineFindings.map((f) => ({
     id: f.id,
@@ -4650,22 +5532,52 @@ function runHybridScopeComparison(req, geminiRaw) {
       continue;
     }
     const joinedQuotes = spans.map((s) => s.quote).join(" ");
-    const targetFinding = g.targetFindingId ? baselineById.get(g.targetFindingId) : void 0;
+    const rawTargetFinding = g.targetFindingId ? baselineById.get(g.targetFindingId) : void 0;
+    if (rawTargetFinding && !hasTopicalOverlapWithFinding(joinedQuotes, rawTargetFinding)) {
+      droppedQuoteCount++;
+      continue;
+    }
+    const targetFinding = rawTargetFinding;
     const flags = new Set(g.flags);
+    const quoteIntent = classifyClauseIntent(joinedQuotes);
     let changeType = g.changeType;
     let proposedStatus = g.proposedStatus;
     let proposedScope = g.proposedScope;
+    let proposedValue = g.proposedValue;
+    let targetKind = targetFinding?.kind ?? g.targetKind;
+    let targetCategory = targetFinding?.category ?? g.targetCategory;
     let isExclusionReversal = g.isExclusionReversal;
-    let isConditional = g.isConditional || CONDITIONAL_TEXT_RE.test(joinedQuotes);
-    let isFuture = g.isFuture || FUTURE_TEXT_RE.test(joinedQuotes);
+    let isConditional = g.isConditional || quoteIntent.isConditional || CONDITIONAL_TEXT_RE.test(joinedQuotes);
+    let isFuture = g.isFuture || quoteIntent.isFuture || FUTURE_TEXT_RE.test(joinedQuotes);
     const isConflict = g.isConflict || flags.has("conflicting");
-    if (targetFinding && targetFinding.scope === "excluded" && (changeType === "ADDED" || changeType === "MODIFIED") && proposedScope === "included") {
+    if (!isConflict) {
+      if ((quoteIntent.isNegatedRemove || quoteIntent.isRetain && !quoteIntent.isRemove) && changeType === "REMOVED") {
+        changeType = "UNCHANGED";
+        proposedScope = targetFinding?.scope ?? "included";
+        proposedStatus = targetFinding?.status ?? "confirmed";
+        proposedValue = targetFinding?.value ?? g.proposedValue;
+      } else if (quoteIntent.isNegatedBudgetChange && (targetKind === "budget" || /budget/i.test(g.targetTitle)) && changeType === "MODIFIED") {
+        changeType = "UNCHANGED";
+        proposedScope = targetFinding?.scope ?? "included";
+        proposedStatus = targetFinding?.status ?? "confirmed";
+        proposedValue = targetFinding?.value ?? g.proposedValue;
+      } else if (quoteIntent.isNegatedAdd && !quoteIntent.isRemove && !quoteIntent.isRetain && changeType === "ADDED" && proposedScope === "included") {
+        changeType = "UNCHANGED";
+        proposedScope = "excluded";
+        proposedStatus = "confirmed";
+        targetKind = "exclusion";
+        targetCategory = "Explicit Exclusion";
+        proposedValue = `Excluded \u2014 do not add ${g.targetTitle}`;
+        flags.add("requires_clarification");
+      }
+    }
+    if (targetFinding && targetFinding.scope === "excluded" && !quoteIntent.isNegatedAdd && !quoteIntent.isRetain && (changeType === "ADDED" || changeType === "MODIFIED") && proposedScope === "included") {
       changeType = "MODIFIED";
       isExclusionReversal = true;
       flags.add("exclusion_reversal");
       flags.add("requires_clarification");
     }
-    if (isConditional) {
+    if (isConditional && changeType !== "UNCHANGED") {
       flags.add("conditional");
       flags.add("requires_clarification");
       proposedStatus = "unclear";
@@ -4673,7 +5585,7 @@ function runHybridScopeComparison(req, geminiRaw) {
         proposedScope = "optional";
       }
     }
-    if (isFuture) {
+    if (isFuture && changeType !== "UNCHANGED") {
       flags.add("future");
       flags.add("requires_clarification");
       proposedStatus = "unclear";
@@ -4681,19 +5593,25 @@ function runHybridScopeComparison(req, geminiRaw) {
         proposedScope = "future";
       }
     }
+    if (!isConflict && !isConditional && !isFuture && !quoteIntent.isNegatedAdd && quoteIntent.isExplicitNow && changeType === "ADDED" && proposedScope === "optional") {
+      proposedScope = "included";
+      proposedStatus = "confirmed";
+      flags.delete("future");
+      flags.delete("conditional");
+    }
     verifiedChanges.push({
       id: `ai-sc-${i + 1}`,
       changeType,
       flags: Array.from(flags),
       targetFindingId: targetFinding?.id,
       targetTitle: targetFinding?.title ?? g.targetTitle,
-      targetCategory: targetFinding?.category ?? g.targetCategory,
-      targetKind: targetFinding?.kind ?? g.targetKind,
+      targetCategory,
+      targetKind,
       proposedOwner: g.proposedOwner,
       previousValue: targetFinding?.value,
       previousStatus: targetFinding?.status,
       previousScope: targetFinding?.scope,
-      proposedValue: g.proposedValue,
+      proposedValue,
       proposedStatus,
       proposedScope,
       evidence: spans,
@@ -4709,6 +5627,22 @@ function runHybridScopeComparison(req, geminiRaw) {
       requiresAcceptanceReview: changeType !== "UNCHANGED"
     });
   }
+  const specificPaymentQuotes = verifiedChanges.filter((c) => c.changeType === "ADDED" && SPECIFIC_PAYMENT_RE.test(`${c.targetTitle} ${c.proposedValue ?? ""}`)).flatMap((c) => c.evidence.map((e) => normalizeScopeText(e.quote)));
+  if (specificPaymentQuotes.length > 0) {
+    for (let idx = verifiedChanges.length - 1; idx >= 0; idx--) {
+      const c = verifiedChanges[idx];
+      if (c.changeType !== "ADDED") continue;
+      if (GENERIC_PAYMENT_RE.test(c.targetTitle.trim()) && !SPECIFIC_PAYMENT_RE.test(c.targetTitle)) {
+        const sharesQuote = c.evidence.some((e) => {
+          const n = normalizeScopeText(e.quote);
+          return specificPaymentQuotes.some((sq) => sq === n || sq.includes(n) || n.includes(sq));
+        });
+        if (sharesQuote) {
+          verifiedChanges.splice(idx, 1);
+        }
+      }
+    }
+  }
   const localResult = compareScopeLocal({
     projectId: "hybrid-ctx",
     requestId: "hybrid-req",
@@ -4722,13 +5656,44 @@ function runHybridScopeComparison(req, geminiRaw) {
   );
   const hasSimilarChange = (l) => {
     const lNorm = normalizeScopeText(l.targetTitle);
+    const lIsSpecificPay = SPECIFIC_PAYMENT_RE.test(l.targetTitle);
+    const lIsGenericPay = GENERIC_PAYMENT_RE.test(l.targetTitle.trim());
     const lTokens = new Set(lNorm.split(/\s+/).filter((t) => t.length >= 3));
     return verifiedChanges.some((v) => {
+      if (l.isConflict && !v.isConflict) return false;
       if (l.targetFindingId && v.targetFindingId === l.targetFindingId && (v.changeType === l.changeType || v.isConflict === l.isConflict)) {
         return true;
       }
       const vNorm = normalizeScopeText(v.targetTitle);
       if (vNorm === lNorm) return true;
+      if (lIsGenericPay && SPECIFIC_PAYMENT_RE.test(v.targetTitle) && v.changeType === l.changeType) {
+        const sharesQuote = l.evidence.some(
+          (le) => v.evidence.some((ve) => {
+            const a = normalizeScopeText(le.quote);
+            const b = normalizeScopeText(ve.quote);
+            return a === b || a.includes(b) || b.includes(a);
+          })
+        );
+        if (sharesQuote) return true;
+      }
+      if (lIsSpecificPay) {
+        const lProv = l.targetTitle.match(SPECIFIC_PAYMENT_RE)?.[0].toLowerCase();
+        const vText = `${v.targetTitle} ${v.proposedValue ?? ""}`;
+        if (SPECIFIC_PAYMENT_RE.test(vText)) {
+          const vProv = vText.match(SPECIFIC_PAYMENT_RE)?.[0].toLowerCase();
+          if (lProv && vProv && lProv !== vProv) return false;
+          if (lProv && vProv && lProv === vProv) {
+            const sharesQuote = l.evidence.some(
+              (le) => v.evidence.some((ve) => {
+                const a = normalizeScopeText(le.quote);
+                const b = normalizeScopeText(ve.quote);
+                return a === b || a.includes(b) || b.includes(a);
+              })
+            );
+            if (sharesQuote) return true;
+          }
+        }
+      }
       if (v.changeType === l.changeType && Boolean(v.isFuture) === Boolean(l.isFuture) && Boolean(v.isConditional) === Boolean(l.isConditional)) {
         if (lNorm.includes(vNorm) || vNorm.includes(lNorm)) return true;
         const quoteOverlap = l.evidence.some(
@@ -4756,6 +5721,19 @@ function runHybridScopeComparison(req, geminiRaw) {
     if (l.changeType === "UNCHANGED" && l.flags.length === 0) continue;
     const key = `${l.changeType}:${l.targetFindingId ?? normalizeScopeText(l.targetTitle)}`;
     if (!existingKeys.has(key) && !hasSimilarChange(l)) {
+      if (l.isConflict) {
+        const lBaseTopic = l.targetTitle.toLowerCase().replace(/\b(contradiction|correction|confirm|final|choice|conflict|in|change|request)\b/g, "").trim();
+        for (let idx = verifiedChanges.length - 1; idx >= 0; idx--) {
+          const v = verifiedChanges[idx];
+          if (v.isConflict) continue;
+          const matchesId = Boolean(l.targetFindingId && v.targetFindingId === l.targetFindingId);
+          const vNorm = normalizeScopeText(v.targetTitle);
+          const matchesTopic = lBaseTopic.length >= 3 && (vNorm.includes(lBaseTopic) || lBaseTopic.includes(vNorm) || lBaseTopic.includes("payment") && (GENERIC_PAYMENT_RE.test(vNorm) || SPECIFIC_PAYMENT_RE.test(vNorm)));
+          if ((matchesId || matchesTopic) && (v.changeType === "ADDED" || v.changeType === "REMOVED")) {
+            verifiedChanges.splice(idx, 1);
+          }
+        }
+      }
       existingKeys.add(key);
       mergedLocalCount++;
       verifiedChanges.push({

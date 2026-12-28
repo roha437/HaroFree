@@ -21,6 +21,16 @@ import {
   normalizeScopeText,
   verifyScopeEvidenceSpan,
 } from './scopeValidation';
+import {
+  classifyClauseIntent,
+  dedupePaymentFeatureKeys,
+  extractMonetaryMentions,
+  formatCurrencyAmount,
+  formatGalleryLabel,
+  selectNonBudgetCostMentions,
+  selectProjectBudgetMentions,
+  splitSemanticClauses,
+} from './semantics';
 
 const NUMBER_WORDS: Record<string, number> = {
   one: 1,
@@ -39,22 +49,22 @@ const NUMBER_WORDS: Record<string, number> = {
   twenty: 20,
 };
 
-const CONDITIONAL_RE = /\b(if\s+(?:possible|needed|necessary|we\s+can|budget\s+allows|time\s+allows|cost\s+is|price\s+is|it\s+costs|it\s+stays|it's\s+under|under\s+[₹$£€]|within\s+budget|affordable)|depending\s+on|subject\s+to|provided\s+that|assuming\s+that|only\s+if|as\s+long\s+as|would\s+like\s+if)\b/i;
-const FUTURE_RE = /\b(maybe\s+(?:later|in\s+the\s+future|next\s+phase)|later\s+on|phase\s*2|phase\s*two|version\s*2|v2\b|next\s+phase|future\s+(?:enhancement|phase|update|version|scope)|eventually|down\s+the\s+road|not\s+now.*later|could\s+add\s+later|nice\s+to\s+have\s+later|for\s+a\s+future\s+release|keep\s+in\s+mind\s+for\s+later)\b/i;
+const CONDITIONAL_RE = /\b(if\s+(?:possible|needed|necessary|we\s+can|budget\s+(?:allows|permits)|time\s+(?:allows|permits)|cost\s+is|price\s+is|it\s+costs|it\s+stays|it's\s+under|under\s+[₹$£€]|less\s+than|below|within\s+budget|affordable)|depending\s+on|subject\s+to|provided\s+that|assuming\s+that|only\s+if|as\s+long\s+as|would\s+like\s+if)\b/i;
+const FUTURE_RE = /\b(maybe\s+(?:later|in\s+the\s+future|next\s+phase|next\s+year)|later\s+on|next\s+year|phase\s*2|phase\s*two|version\s*2|v2\b|next\s+phase|next\s+release|future\s+(?:enhancement|phase|update|version|scope|release)|eventually|down\s+the\s+road|not\s+now.*later|could\s+add\s+later|nice\s+to\s+have\s+later|for\s+a\s+(?:future|later)\s+release|keep\s+in\s+mind\s+for\s+later|in\s+the\s+future)\b/i;
 const VAGUE_RE = /\b(something\s+nice|make\s+it\s+better|modern|premium|very\s+fast|asap|as\s+soon\s+as\s+possible|maybe|perhaps|possibly|kind\s+of|sort\s+of|some\s+extra|additional\s+features?|more\s+stuff|looks?\s+good|nicer|simpler|a\s+few\s+more)\b/i;
-const REMOVE_RE = /\b(remove|delete|drop|exclude|cancel|scrap|omit|skip|take\s+out|no\s+longer\s+(?:needed|required|want)|don'?t\s+need\s+(?:it\s+|that\s+|the\s+)?(?:anymore|any\s+more)|do\s+not\s+need\s+(?:it\s+|that\s+|the\s+)?(?:anymore|any\s+more)|without\s+(?:the\s+)?|no\s+(?:need\s+for\s+)?)\b/i;
+const REMOVE_RE = /\b(remove|delete|drop|exclude|cancel|scrap|omit|skip|take\s+out|no\s+longer\s+(?:needed|required|want)|don'?t\s+need\s+(?:it\s+|that\s+|the\s+)?(?:anymore|any\s+more)|do\s+not\s+need\s+(?:it\s+|that\s+|the\s+)?(?:anymore|any\s+more)|without\s+(?:the\s+)?)\b/i;
 const MODIFY_RE = /\b(change\s+(?:from|it\s+to|the\s+)|increase\s+(?:it\s+|the\s+|budget\s+|to\s+)|reduce\s+(?:it\s+|the\s+|budget\s+|to\s+)|raise\s+(?:it\s+|the\s+|budget\s+|to\s+)|lower\s+(?:it\s+|the\s+|budget\s+|to\s+)|expand\s+(?:to|from)|extend\s+(?:to|deadline|timeline)|move\s+(?:the\s+)?(?:launch|deadline|date)|push\s+(?:the\s+)?(?:launch|deadline|date)|bring\s+forward|replace\s+|instead\s+of|actually[, ]|make\s+it\s+|switch\s+(?:from|to)|update\s+(?:from|to|the)|revise\s+(?:to|the)|now\s+(?:need|want|make\s+it|is|it'?s))\b/i;
 const ADD_RE = /\b(also\s+(?:add|include|need|want|build)|add\s+(?:a\s+|an\s+|the\s+)?|include\s+(?:a\s+|an\s+|the\s+)?|please\s+(?:add|include|integrate|build|create)|need\s+(?:a\s+|an\s+|the\s+)?new\s+|can\s+(?:we|you)\s+(?:also\s+)?add|want\s+to\s+add|integrate\s+|plus\s+(?:a\s+|an\s+|the\s+)?|new\s+feature|extra\s+page)\b/i;
 
 /** Equivalent wording map requiring human verification rather than blind auto-merge */
 const EQUIVALENT_TERM_GROUPS: string[][] = [
   ['contact form', 'enquiry form', 'inquiry form', 'reach out form'],
-  ['gallery', 'photo gallery', 'image gallery', 'portfolio gallery'],
-  ['payment gateway', 'online payment', 'online payments', 'razorpay', 'stripe', 'checkout payment'],
+  ['gallery', 'photo gallery', 'image gallery', 'portfolio gallery', 'product gallery'],
+  ['payment gateway', 'online payment', 'online payments', 'razorpay', 'stripe', 'paypal', 'upi', 'checkout payment'],
   ['blog', 'news', 'articles', 'journal'],
   ['faq', 'faqs', 'frequently asked questions'],
   ['whatsapp button', 'whatsapp chat', 'whatsapp widget'],
-  ['admin panel', 'dashboard', 'cms', 'content management'],
+  ['admin panel', 'admin dashboard', 'dashboard', 'cms', 'content management'],
   ['chatbot', 'ai chatbot', 'live chat'],
 ];
 
@@ -62,7 +72,7 @@ const PAYMENT_KEYWORDS = ['payment', 'payments', 'razorpay', 'stripe', 'paypal',
 const FEATURE_NOUNS = [
   { key: 'blog', pattern: /\bblog\b/i, label: 'Blog page', category: 'Content & Features', kind: 'feature' as FindingKind },
   { key: 'faq', pattern: /\bfaq(?:s)?\b/i, label: 'FAQ page', category: 'Content & Features', kind: 'feature' as FindingKind },
-  { key: 'gallery', pattern: /\b(?:photo\s+|image\s+)?gallery\b/i, label: 'Gallery page', category: 'Information Architecture', kind: 'feature' as FindingKind },
+  { key: 'gallery', pattern: /\b(?:(?:product|photo|image|portfolio)\s+)?gallery(?:\s+(?:page|section))?\b/i, label: 'Gallery', category: 'Information Architecture', kind: 'feature' as FindingKind },
   { key: 'about', pattern: /\babout(?:\s+us)?\s+page\b/i, label: 'About page', category: 'Information Architecture', kind: 'feature' as FindingKind },
   { key: 'menu', pattern: /\bmenu(?:\s+page)?\b/i, label: 'Menu page', category: 'Information Architecture', kind: 'feature' as FindingKind },
   { key: 'services', pattern: /\bservices(?:\s+page)?\b/i, label: 'Services page', category: 'Information Architecture', kind: 'feature' as FindingKind },
@@ -70,21 +80,39 @@ const FEATURE_NOUNS = [
   { key: 'testimonials', pattern: /\btestimonials?\b/i, label: 'Testimonials section', category: 'Content & Features', kind: 'feature' as FindingKind },
   { key: 'razorpay', pattern: /\brazorpay\b/i, label: 'Razorpay payment integration', category: 'Payments & Integrations', kind: 'feature' as FindingKind },
   { key: 'stripe', pattern: /\bstripe\b/i, label: 'Stripe payment integration', category: 'Payments & Integrations', kind: 'feature' as FindingKind },
+  { key: 'paypal', pattern: /\bpaypal\b/i, label: 'PayPal payment integration', category: 'Payments & Integrations', kind: 'feature' as FindingKind },
+  { key: 'upi', pattern: /\bupi(?:\s+payments?)?\b/i, label: 'UPI payment integration', category: 'Payments & Integrations', kind: 'feature' as FindingKind },
+  { key: 'payment_gateway', pattern: /\bpayment\s+gateway\b/i, label: 'Payment gateway', category: 'Payments & Integrations', kind: 'feature' as FindingKind },
   { key: 'online_payment', pattern: /\bonline\s+payments?\b/i, label: 'Online payments', category: 'Payments & Integrations', kind: 'feature' as FindingKind },
   { key: 'ecommerce', pattern: /\b(?:online\s+ordering|shopping\s+cart|e-?commerce\s+checkout)\b/i, label: 'Online ordering / cart', category: 'Payments & Integrations', kind: 'feature' as FindingKind },
   { key: 'whatsapp', pattern: /\bwhatsapp(?:\s+(?:button|chat|widget|integration|link))?\b/i, label: 'WhatsApp chat integration', category: 'Integrations', kind: 'feature' as FindingKind },
-  { key: 'chatbot', pattern: /\b(?:ai\s+)?chat\s*bot\b/i, label: 'AI chatbot', category: 'Future / Optional Scope', kind: 'future' as ScopeTargetKind },
-  { key: 'mobile_app', pattern: /\bmobile\s+app(?:lication)?\b/i, label: 'Mobile application', category: 'Future / Optional Scope', kind: 'future' as ScopeTargetKind },
+  { key: 'chatbot', pattern: /\b(?:ai\s+)?chat\s*bot\b/i, label: 'AI chatbot', category: 'Functional Requirement', kind: 'feature' as ScopeTargetKind },
+  { key: 'mobile_app', pattern: /\bmobile\s+app(?:lication)?\b/i, label: 'Mobile application', category: 'Platform Scope', kind: 'feature' as ScopeTargetKind },
+  { key: 'login', pattern: /\b(?:log\s*in|sign\s*in|user\s+auth(?:entication)?|authentication|user\s+accounts?)\b/i, label: 'User login / authentication', category: 'Functional Requirement', kind: 'feature' as FindingKind },
   { key: 'multilingual', pattern: /\b(?:multi-?lingual|multiple\s+languages?|telugu|hindi|tamil|spanish|french)\b/i, label: 'Multilingual support', category: 'Functional Requirement', kind: 'feature' as FindingKind },
   { key: 'seo', pattern: /\bseo(?:\s+setup|\s+optimisation|\s+optimization)?\b/i, label: 'SEO optimization', category: 'Technical Requirements', kind: 'feature' as FindingKind },
   { key: 'booking', pattern: /\b(?:table\s+)?booking(?:\s+system|\s+form)?\b/i, label: 'Online booking system', category: 'Functional Requirement', kind: 'feature' as FindingKind },
-  { key: 'admin_panel', pattern: /\b(?:admin\s+(?:panel|dashboard)|cms)\b/i, label: 'Admin panel / CMS', category: 'Technical Requirements', kind: 'feature' as FindingKind },
+  { key: 'admin_panel', pattern: /\b(?:admin\s+(?:panel|dashboard)|cms|dashboard)\b/i, label: 'Admin panel / CMS', category: 'Technical Requirements', kind: 'feature' as FindingKind },
   { key: 'contact_form', pattern: /\b(?:contact|enquir(?:y|ies)|inquir(?:y|ies))\s+form\b/i, label: 'Contact / Enquiry form', category: 'Functional Requirement', kind: 'feature' as FindingKind },
   { key: 'newsletter', pattern: /\bnewsletter(?:\s+signup|\s+form)?\b/i, label: 'Newsletter signup', category: 'Functional Requirement', kind: 'feature' as FindingKind },
   { key: 'map', pattern: /\bgoogle\s+maps?(?:\s+embed|\s+integration)?\b/i, label: 'Google Maps integration', category: 'Integrations', kind: 'feature' as FindingKind },
   { key: 'hosting', pattern: /\b(?:domain|hosting|deployment)\b/i, label: 'Domain & hosting ownership', category: 'Infrastructure', kind: 'responsibility' as FindingKind },
   { key: 'photos', pattern: /\b(?:photos?|photography|product\s+images?|images?)\b/i, label: 'Photography assets', category: 'Client Responsibility', kind: 'responsibility' as FindingKind },
 ];
+
+function getCanonicalContradictionKey(featKey: string): string {
+  if (
+    featKey === 'online_payment' ||
+    featKey === 'payment_gateway' ||
+    featKey === 'razorpay' ||
+    featKey === 'stripe' ||
+    featKey === 'paypal' ||
+    featKey === 'upi'
+  ) {
+    return 'payments';
+  }
+  return featKey;
+}
 
 export interface ParsedCurrency {
   symbol: string;
@@ -93,23 +121,11 @@ export interface ParsedCurrency {
 }
 
 export function extractCurrencyAmounts(text: string): ParsedCurrency[] {
-  const results: ParsedCurrency[] = [];
-  const re = /(₹|\$|£|€|\bINR\b|\bUSD\b|\bGBP\b|\bEUR\b|\bRs\.?)\s*([\d,]+(?:\.\d{1,2})?)\s*(k|lakh|lakhs|thousand)?/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
-    let symbol = m[1];
-    if (/^(?:INR|Rs\.?)$/i.test(symbol)) symbol = '₹';
-    else if (/^USD$/i.test(symbol)) symbol = '$';
-    else if (/^GBP$/i.test(symbol)) symbol = '£';
-    else if (/^EUR$/i.test(symbol)) symbol = '€';
-    let amount = Number(m[2].replace(/,/g, ''));
-    if (Number.isNaN(amount)) continue;
-    const suffix = (m[3] ?? '').toLowerCase();
-    if (suffix === 'k' || suffix === 'thousand') amount *= 1000;
-    else if (suffix.startsWith('lakh')) amount *= 100000;
-    results.push({ symbol, amount, raw: m[0].trim() });
-  }
-  return results;
+  return extractMonetaryMentions(text).map((m) => ({
+    symbol: m.symbol,
+    amount: m.amount,
+    raw: m.raw,
+  }));
 }
 
 export function extractPageCount(text: string): number | null {
@@ -128,6 +144,23 @@ export function extractPageCount(text: string): number | null {
   );
   if (wordMatch) return NUMBER_WORDS[wordMatch[1].toLowerCase()] ?? null;
   return null;
+}
+
+export function extractAllPageCounts(text: string): number[] {
+  // Ignore "from X to Y pages" as a conflict pair — return only target Y
+  if (/\bfrom\s+(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\s*(?:[-\s]?pages?)?\s+to\s+(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\s*[-\s]?\s*pages?\b/i.test(text)) {
+    const target = extractPageCount(text);
+    return target !== null ? [target] : [];
+  }
+  const counts: number[] = [];
+  const re = /\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)\s*[-\s]?\s*pages?\b/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const raw = m[1].toLowerCase();
+    const num = /^\d+$/.test(raw) ? Number(raw) : (NUMBER_WORDS[raw] ?? null);
+    if (num !== null) counts.push(num);
+  }
+  return counts;
 }
 
 export function extractRevisionCount(text: string): number | null {
@@ -156,52 +189,7 @@ function formatAmount(symbol: string, amount: number): string {
 
 /** Splits compound client messages into independent clauses while preserving exact UTF-16 offsets */
 export function splitChangeClauses(text: string): Array<{ text: string; start: number; end: number }> {
-  const clauses: Array<{ text: string; start: number; end: number }> = [];
-  const sepRe = /[\n.;!?]+|\s+(?:also|and\s+also|furthermore|additionally|however|but|plus)\s+/gi;
-  let lastEnd = 0;
-  let m: RegExpExecArray | null;
-
-  const pushSlice = (rawStart: number, rawEnd: number) => {
-    const raw = text.slice(rawStart, rawEnd);
-    const trimmed = raw.trim();
-    if (!trimmed || trimmed.length < 3) return;
-    const leadWs = raw.indexOf(trimmed);
-    const start = rawStart + leadWs;
-    const end = start + trimmed.length;
-    clauses.push({ text: trimmed, start, end });
-  };
-
-  while ((m = sepRe.exec(text)) !== null) {
-    pushSlice(lastEnd, m.index);
-    // Keep connector keywords like "however"/"but"/"also" inside the next clause when helpful
-    const matched = m[0].trim().toLowerCase();
-    if (matched === 'however' || matched === 'but' || matched === 'also' || matched === 'plus' || matched === 'additionally' || matched === 'furthermore') {
-      const kwStart = m.index + m[0].toLowerCase().indexOf(matched);
-      lastEnd = kwStart;
-    } else {
-      lastEnd = m.index + m[0].length;
-    }
-  }
-  pushSlice(lastEnd, text.length);
-
-  // Split remaining very long ", and " compound clauses when both sides have distinct verbs
-  const refined: Array<{ text: string; start: number; end: number }> = [];
-  for (const c of clauses) {
-    const subSplit = c.text.match(/^(.{12,}?),\s+(?:and\s+)?((?:add|remove|delete|drop|exclude|change|increase|reduce|raise|replace|include|keep|don'?t|do\s+not|we\s+need|we\s+also|please|maybe|if)\b.+)$/i);
-    if (subSplit) {
-      const first = subSplit[1].trim();
-      const second = subSplit[2].trim();
-      const firstStart = c.start + c.text.indexOf(first);
-      const secondStart = c.start + c.text.indexOf(second, first.length);
-      refined.push({ text: first, start: firstStart, end: firstStart + first.length });
-      refined.push({ text: second, start: secondStart, end: secondStart + second.length });
-    } else {
-      refined.push(c);
-    }
-  }
-
-  // Handle "A, B and C" only if verbs appear twice, otherwise keep together
-  return refined;
+  return splitSemanticClauses(text);
 }
 
 function makeEvidenceSpan(
@@ -511,29 +499,90 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
 
   const clauses = splitChangeClauses(trimmed);
 
-  // Track numeric mentions across the ENTIRE change message for internal contradiction checks
+  // Track numeric & feature-polarity mentions across the ENTIRE change message for internal contradiction checks
   const allCurrencies = extractCurrencyAmounts(trimmed);
   const allPageCounts: Array<{ value: number; clauseText: string; start: number; end: number }> = [];
   const allBudgetValues: Array<{ symbol: string; amount: number; raw: string; clauseText: string; start: number; end: number }> = [];
+  const recordKeys = new Map<number, string>(); // index in changes -> dedupKey (for conflict replacement)
 
-  for (const clause of clauses) {
-    const cLow = clause.text.toLowerCase();
-    const isConditional = CONDITIONAL_RE.test(clause.text);
-    const isFuture = FUTURE_RE.test(clause.text);
-    const isVague = VAGUE_RE.test(clause.text);
-    const isRemove = REMOVE_RE.test(clause.text);
-    const isModify = MODIFY_RE.test(clause.text);
-    const isAdd = ADD_RE.test(clause.text);
+  interface FeaturePolarityOcc {
+    polarity: 'positive' | 'negative' | 'retain';
+    action: 'add' | 'remove' | 'negated_add' | 'retain';
+    featKey: string;
+    featLabel: string;
+    baseMatch?: Finding;
+    clauseText: string;
+    start: number;
+    end: number;
+    isCorrection: boolean;
+    clauseIndex: number;
+  }
+  const featurePolarityMap = new Map<string, FeaturePolarityOcc[]>();
 
-    // Track internal page count & budget values for intra-message contradiction detection
-    const clausePages = extractPageCount(clause.text);
-    if (clausePages !== null) {
-      allPageCounts.push({ value: clausePages, clauseText: clause.text, start: clause.start, end: clause.end });
+  const trackRecord = (
+    partial: Parameters<typeof addRecord>[0],
+    dedupKey?: string
+  ) => {
+    const beforeLen = changes.length;
+    addRecord(partial, dedupKey);
+    if (changes.length > beforeLen && dedupKey) {
+      recordKeys.set(changes.length - 1, dedupKey);
     }
-    const clauseCurrencies = extractCurrencyAmounts(clause.text);
-    if (clauseCurrencies.length > 0 && /budget|cost|price|cap|max|under|spend|₹|\$|£|€/i.test(clause.text)) {
-      const lastCurr = clauseCurrencies[clauseCurrencies.length - 1];
-      allBudgetValues.push({ ...lastCurr, clauseText: clause.text, start: clause.start, end: clause.end });
+  };
+
+  for (let clauseIndex = 0; clauseIndex < clauses.length; clauseIndex++) {
+    const clause = clauses[clauseIndex];
+    const cLow = clause.text.toLowerCase();
+    const intent = classifyClauseIntent(clause.text);
+    const isConditional = intent.isConditional || CONDITIONAL_RE.test(clause.text);
+    const isFuture = intent.isFuture || FUTURE_RE.test(clause.text);
+    const isVague = intent.isVague || VAGUE_RE.test(clause.text);
+    const isRemove = intent.isRemove;
+    const isModify = intent.isModify;
+    const isAdd = intent.isAdd;
+    const isRetain = intent.isRetain || intent.isNegatedRemove;
+    const isNegatedAdd = intent.isNegatedAdd;
+    const isNegatedBudgetChange = intent.isNegatedBudgetChange;
+
+    // Track internal page count for intra-message contradiction detection
+    // Only skip if explicitly forbidding page count changes (e.g. "do not change the 5 pages")
+    const isNegatedPageChange =
+      /\b(?:do\s+not|don['’]?t|never|cannot|can['’]?t|without)\s+(?:change|modify|increase|reduce|decrease|lower|alter)(?:ing)?\s+(?:the\s+|our\s+)?(?:number\s+of\s+)?(?:\d+\s+)?pages?\b/i.test(
+        clause.text
+      );
+    const clausePages = extractPageCount(clause.text);
+    const clauseAllPages = extractAllPageCounts(clause.text);
+    if (clauseAllPages.length > 0 && !isNegatedPageChange) {
+      for (const pv of clauseAllPages) {
+        allPageCounts.push({ value: pv, clauseText: clause.text, start: clause.start, end: clause.end });
+      }
+    }
+
+    // Role-based monetary extraction scoped to this clause (preserves exact context from full trimmed text)
+    const clauseMentions = extractMonetaryMentions(trimmed).filter(
+      (mm) => mm.start >= clause.start && mm.end <= clause.end
+    );
+    const clauseCurrencies = clauseMentions.map((mm) => ({
+      symbol: mm.symbol,
+      amount: mm.amount,
+      raw: mm.raw,
+    }));
+    const projectBudgetMentions = selectProjectBudgetMentions(clauseMentions);
+    const nonBudgetMentions = selectNonBudgetCostMentions(clauseMentions);
+
+    // Only track true project-level budgets for internal budget contradiction checks
+    for (const pm of projectBudgetMentions) {
+      if (pm.role === 'ambiguous_range' || pm.role === 'previous_budget') continue;
+      if (!isNegatedBudgetChange) {
+        allBudgetValues.push({
+          symbol: pm.symbol,
+          amount: pm.amount,
+          raw: pm.raw,
+          clauseText: clause.text,
+          start: clause.start,
+          end: clause.end,
+        });
+      }
     }
 
     const evSpan = (label: string) =>
@@ -545,11 +594,13 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
         (f) => f.scope === 'included' && (/page\s*count/i.test(f.title) || /\b\d+\s*pages?\b/i.test(f.value))
       );
       const baseCount = basePages ? extractPageCount(basePages.value) : null;
-      if (basePages && baseCount !== null && baseCount !== clausePages) {
+      if (basePages && (isNegatedPageChange || (isRetain && baseCount === clausePages))) {
+        matchedBaselineIds.add(basePages.id);
+      } else if (basePages && baseCount !== null && baseCount !== clausePages) {
         const flags: ScopeChangeFlag[] = [];
         if (isConditional) flags.push('conditional', 'requires_clarification');
         if (isFuture) flags.push('future', 'requires_clarification');
-        addRecord(
+        trackRecord(
           {
             changeType: 'MODIFIED',
             flags,
@@ -578,47 +629,25 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
       }
     }
 
-    // 2. Check BUDGET modification (or conditional pricing question)
-    if (clauseCurrencies.length > 0 && /budget|cost|price|cap|max|spend|under|limit|increase|reduce|raise|lower/i.test(clause.text)) {
-      const baseBudget = baseline.findings.find(
-        (f) => f.scope === 'included' && (/budget/i.test(f.title) || (f.kind === 'constraint' && /[₹$£€]/.test(f.value)))
-      );
-      const lastCurr = clauseCurrencies[clauseCurrencies.length - 1];
-      const baseCurrs = baseBudget ? extractCurrencyAmounts(baseBudget.value) : [];
-      const baseAmount = baseCurrs[0]?.amount ?? null;
-      const newBudgetStr = formatAmount(lastCurr.symbol, lastCurr.amount);
+    // Track feature keys already emitted via conditional cost threshold so Section 6 doesn't duplicate them
+    const handledThresholdFeatureKeys = new Set<string>();
 
-      if (isConditional && !/increase|raise|change|update|make\s+it|new\s+budget/i.test(clause.text)) {
-        // Conditional scope tied to a price limit (e.g. "if it costs less than ₹5,000")
-        const mentionedFeature = FEATURE_NOUNS.find((fn) => fn.pattern.test(clause.text));
-        addRecord(
+    // 2. Check BUDGET modification (role-based, NOT last-currency!)
+    const baseBudget = baseline.findings.find(
+      (f) => f.scope === 'included' && (/budget/i.test(f.title) || (f.kind === 'constraint' && /[₹$£€]/.test(f.value)))
+    );
+    const baseCurrs = baseBudget ? extractCurrencyAmounts(baseBudget.value) : [];
+    const baseAmount = baseCurrs[0]?.amount ?? null;
+
+    if (isNegatedBudgetChange && /budget/i.test(clause.text)) {
+      // Explicit retention: "Do not increase the budget" / "Keep the budget unchanged"
+      if (baseBudget) {
+        matchedBaselineIds.add(baseBudget.id);
+        trackRecord(
           {
-            changeType: 'ADDED',
-            flags: ['conditional', 'requires_clarification'],
-            reviewStatus: 'needs_clarification',
-            targetTitle: mentionedFeature ? mentionedFeature.label : 'Conditional scope request',
-            targetCategory: mentionedFeature ? mentionedFeature.category : 'Conditional Request',
-            targetKind: mentionedFeature ? mentionedFeature.kind : 'feature',
-            proposedValue: `Conditional on cost threshold (${newBudgetStr}): ${clause.text}`,
-            originalProposedValue: `Conditional on cost threshold (${newBudgetStr}): ${clause.text}`,
-            proposedStatus: 'unclear',
-            proposedScope: 'optional',
-            evidence: [evSpan('Conditional pricing request')],
-            reason: `Request depends on a price condition (${newBudgetStr}). HaroFree does not invent pricing or auto-add conditional work to the approved scope.`,
-            suggestedClarification: `Would you like a separate quote for ${mentionedFeature ? mentionedFeature.label.toLowerCase() : 'this item'} before deciding whether to add it to the approved baseline?`,
-            isConditional: true,
-          },
-          `cond-budget-${mentionedFeature?.key ?? normalizeScopeText(clause.text).slice(0, 24)}`
-        );
-      } else if (baseBudget && baseAmount !== null && baseAmount !== lastCurr.amount) {
-        const direction = lastCurr.amount > baseAmount ? 'increases' : 'reduces';
-        const flags: ScopeChangeFlag[] = [];
-        if (isConditional) flags.push('conditional', 'requires_clarification');
-        addRecord(
-          {
-            changeType: 'MODIFIED',
-            flags,
-            reviewStatus: isConditional ? 'needs_clarification' : 'pending',
+            changeType: 'UNCHANGED',
+            flags: [],
+            reviewStatus: 'pending',
             targetFindingId: baseBudget.id,
             targetTitle: baseBudget.title,
             targetCategory: baseBudget.category,
@@ -626,39 +655,177 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
             previousValue: baseBudget.value,
             previousStatus: baseBudget.status,
             previousScope: baseBudget.scope,
-            proposedValue: `${newBudgetStr} maximum budget`,
-            originalProposedValue: `${newBudgetStr} maximum budget`,
-            proposedStatus: isConditional ? 'unclear' : 'confirmed',
+            proposedValue: baseBudget.value,
+            proposedStatus: baseBudget.status,
+            proposedScope: baseBudget.scope,
+            evidence: [evSpan('Budget retained unchanged')],
+            reason: 'Explicit instruction to leave the approved budget unchanged.',
+            requiresBudgetReview: false,
+            requiresTimelineReview: false,
+            requiresAcceptanceReview: false,
+          },
+          `budget-retain-${baseBudget.id}`
+        );
+      }
+    } else {
+      // 2a. Ambiguous budget choice (e.g. "₹40,000 or ₹50,000, still deciding")
+      const ambiguousMentions = projectBudgetMentions.filter((mm) => mm.role === 'ambiguous_range');
+      if (ambiguousMentions.length >= 2) {
+        const first = ambiguousMentions[0];
+        const second = ambiguousMentions[ambiguousMentions.length - 1];
+        const aStr = formatCurrencyAmount(first.symbol, first.amount);
+        const bStr = formatCurrencyAmount(second.symbol, second.amount);
+        trackRecord(
+          {
+            changeType: baseBudget ? 'MODIFIED' : 'ADDED',
+            flags: ['unclear', 'requires_clarification'],
+            reviewStatus: 'needs_clarification',
+            targetFindingId: baseBudget?.id,
+            targetTitle: baseBudget?.title ?? 'Budget constraint',
+            targetCategory: baseBudget?.category ?? 'Commercial Constraint',
+            targetKind: 'budget',
+            previousValue: baseBudget?.value,
+            previousStatus: baseBudget?.status,
+            previousScope: baseBudget?.scope,
+            proposedValue: `${aStr} or ${bStr} (undecided — confirm firm budget)`,
+            originalProposedValue: `${aStr} or ${bStr} (undecided — confirm firm budget)`,
+            proposedStatus: 'unclear',
             proposedScope: 'included',
-            evidence: [evSpan('Budget change')],
-            reason: `Budget ${direction} from ${formatAmount(baseCurrs[0].symbol, baseAmount)} to ${newBudgetStr}.`,
-            suggestedClarification: `Please confirm the revised budget limit of ${newBudgetStr} and whether any deliverables change alongside it.`,
-            isConditional,
+            evidence: [evSpan('Ambiguous budget statement')],
+            reason: `Budget is not finalized (${aStr} or ${bStr}). HaroFree never silently converts undecided monetary ranges into confirmed amounts.`,
+            suggestedClarification: `Which budget figure is confirmed: ${aStr} or ${bStr}?`,
             requiresBudgetReview: true,
             requiresTimelineReview: false,
           },
-          `budget-${lastCurr.amount}`
+          `budget-ambig-${first.amount}-${second.amount}`
         );
-      } else if (baseBudget && baseAmount === lastCurr.amount) {
-        matchedBaselineIds.add(baseBudget.id);
-      } else if (!baseBudget) {
-        addRecord(
-          {
-            changeType: 'ADDED',
-            flags: isConditional ? ['conditional', 'requires_clarification'] : [],
-            reviewStatus: isConditional ? 'needs_clarification' : 'pending',
-            targetTitle: 'Budget constraint',
-            targetCategory: 'Commercial Constraint',
-            targetKind: 'budget',
-            proposedValue: `${newBudgetStr} maximum budget`,
-            originalProposedValue: `${newBudgetStr} maximum budget`,
-            proposedStatus: isConditional ? 'unclear' : 'confirmed',
-            proposedScope: 'included',
-            evidence: [evSpan('New budget limit')],
-            reason: `Introduces a budget cap of ${newBudgetStr} where no baseline budget was frozen.`,
-          },
-          `budget-add-${lastCurr.amount}`
-        );
+      } else {
+        // 2b. Confirmed / revised project budget mentions
+        const revised = projectBudgetMentions.filter((mm) => mm.role === 'revised_budget');
+        const direct = projectBudgetMentions.filter((mm) => mm.role === 'project_budget');
+        const chosenBudget =
+          revised[revised.length - 1] ??
+          direct[direct.length - 1] ??
+          // Fallback ONLY when clause explicitly talks about budget and has NO non-budget role tags
+          (nonBudgetMentions.length === 0 &&
+          clauseMentions.length > 0 &&
+          /\b(?:budget|cap|max(?:imum)?\s+spend)\b/i.test(clause.text) &&
+          clauseMentions.every((mm) => mm.role === 'unknown')
+            ? clauseMentions[clauseMentions.length - 1]
+            : undefined);
+
+        if (chosenBudget) {
+          const newBudgetStr = formatCurrencyAmount(chosenBudget.symbol, chosenBudget.amount);
+          const isBudgetApprox = chosenBudget.isApproximate;
+          const budgetUnclear = isConditional || isBudgetApprox;
+          if (baseBudget && baseAmount !== null && baseAmount !== chosenBudget.amount) {
+            const direction = chosenBudget.amount > baseAmount ? 'increases' : 'reduces';
+            const flags: ScopeChangeFlag[] = [];
+            if (isConditional) flags.push('conditional', 'requires_clarification');
+            if (isBudgetApprox) flags.push('unclear', 'requires_clarification');
+            trackRecord(
+              {
+                changeType: 'MODIFIED',
+                flags,
+                reviewStatus: budgetUnclear ? 'needs_clarification' : 'pending',
+                targetFindingId: baseBudget.id,
+                targetTitle: baseBudget.title,
+                targetCategory: baseBudget.category,
+                targetKind: 'budget',
+                previousValue: baseBudget.value,
+                previousStatus: baseBudget.status,
+                previousScope: baseBudget.scope,
+                proposedValue: `${newBudgetStr} maximum budget`,
+                originalProposedValue: `${newBudgetStr} maximum budget`,
+                proposedStatus: budgetUnclear ? 'unclear' : 'confirmed',
+                proposedScope: 'included',
+                evidence: [evSpan('Budget change')],
+                reason: `Budget ${direction} from ${formatAmount(baseCurrs[0].symbol, baseAmount)} to ${newBudgetStr}.`,
+                suggestedClarification: `Please confirm the revised budget limit of ${newBudgetStr} and whether any deliverables change alongside it.`,
+                isConditional,
+                requiresBudgetReview: true,
+                requiresTimelineReview: false,
+              },
+              `budget-${chosenBudget.amount}`
+            );
+          } else if (baseBudget && baseAmount === chosenBudget.amount) {
+            matchedBaselineIds.add(baseBudget.id);
+          } else if (!baseBudget) {
+            trackRecord(
+              {
+                changeType: 'ADDED',
+                flags: budgetUnclear ? ['unclear', 'requires_clarification'] : [],
+                reviewStatus: budgetUnclear ? 'needs_clarification' : 'pending',
+                targetTitle: 'Budget constraint',
+                targetCategory: 'Commercial Constraint',
+                targetKind: 'budget',
+                proposedValue: `${newBudgetStr} maximum budget`,
+                originalProposedValue: `${newBudgetStr} maximum budget`,
+                proposedStatus: budgetUnclear ? 'unclear' : 'confirmed',
+                proposedScope: 'included',
+                evidence: [evSpan('New budget limit')],
+                reason: `Introduces a budget cap of ${newBudgetStr} where no baseline budget was frozen.`,
+              },
+              `budget-add-${chosenBudget.amount}`
+            );
+          }
+        }
+      }
+
+      // 2c. Non-budget monetary mentions (feature cost thresholds, hosting, monthly maintenance, advance/remaining)
+      for (const nm of nonBudgetMentions) {
+        const amtStr = formatCurrencyAmount(nm.symbol, nm.amount);
+        if (nm.role === 'feature_threshold') {
+          const matchedFeats = dedupePaymentFeatureKeys(
+            FEATURE_NOUNS.filter((fn) => fn.key !== 'photos' && fn.key !== 'hosting' && fn.pattern.test(clause.text))
+          );
+          const mentionedFeature = matchedFeats[0];
+          if (mentionedFeature) handledThresholdFeatureKeys.add(mentionedFeature.key);
+          trackRecord(
+            {
+              changeType: 'ADDED',
+              flags: ['conditional', 'requires_clarification'],
+              reviewStatus: 'needs_clarification',
+              targetTitle: mentionedFeature ? mentionedFeature.label : 'Conditional scope request',
+              targetCategory: mentionedFeature ? mentionedFeature.category : 'Conditional Request',
+              targetKind: mentionedFeature ? mentionedFeature.kind : 'feature',
+              proposedValue: `Conditional on cost threshold (${amtStr}): ${clause.text}`,
+              originalProposedValue: `Conditional on cost threshold (${amtStr}): ${clause.text}`,
+              proposedStatus: 'unclear',
+              proposedScope: 'optional',
+              evidence: [evSpan('Conditional pricing request')],
+              reason: `Request depends on a feature-specific cost threshold (${amtStr}), separate from the total project budget. HaroFree does not invent pricing or auto-add conditional work.`,
+              suggestedClarification: `Would you like a separate quote for ${mentionedFeature ? mentionedFeature.label.toLowerCase() : 'this item'} against the ${amtStr} limit before adding it to approved scope?`,
+              isConditional: true,
+              requiresBudgetReview: true,
+              requiresTimelineReview: false,
+            },
+            `cond-budget-${mentionedFeature?.key ?? normalizeScopeText(clause.text).slice(0, 24)}`
+          );
+        } else {
+          // Hosting cost, monthly maintenance, advance/remaining payment, feature price, optional cost
+          const roleLabel = nm.relatedLabel ?? 'Separate cost item';
+          trackRecord(
+            {
+              changeType: 'ADDED',
+              flags: nm.role === 'optional_cost' ? ['conditional', 'requires_clarification'] : [],
+              reviewStatus: nm.role === 'optional_cost' ? 'needs_clarification' : 'pending',
+              targetTitle: roleLabel,
+              targetCategory: 'Commercial Constraint',
+              targetKind: 'constraint',
+              proposedValue: nm.isMonthly ? `${amtStr}/month (${roleLabel})` : `${amtStr} (${roleLabel})`,
+              originalProposedValue: nm.isMonthly ? `${amtStr}/month (${roleLabel})` : `${amtStr} (${roleLabel})`,
+              proposedStatus: nm.role === 'optional_cost' ? 'unclear' : 'confirmed',
+              proposedScope: nm.role === 'optional_cost' ? 'optional' : 'included',
+              evidence: [evSpan(roleLabel)],
+              reason: `Identified ${roleLabel.toLowerCase()} of ${nm.isMonthly ? `${amtStr}/month` : amtStr}, kept separate from the total project budget.`,
+              isConditional: nm.role === 'optional_cost',
+              requiresBudgetReview: true,
+              requiresTimelineReview: false,
+            },
+            `cost-${nm.role}-${nm.amount}`
+          );
+        }
       }
     }
 
@@ -833,18 +1000,19 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
       }
     }
 
-    // 6. Check EXCLUSION REVERSAL & FEATURE ADD / REMOVE / EQUIVALENT WORDING
-    const clauseFeatures = FEATURE_NOUNS.filter((fn) => fn.pattern.test(clause.text));
+    // 6. Check EXCLUSION REVERSAL, NEGATION/RETENTION, PAYMENT DEDUP & FEATURE ADD / REMOVE / EQUIVALENT WORDING
+    const rawClauseFeatures = FEATURE_NOUNS.filter((fn) => fn.pattern.test(clause.text));
+    const clauseFeatures = dedupePaymentFeatureKeys(rawClauseFeatures);
 
     // Special case: "replace X with Y"
     const replaceMatch = clause.text.match(/\breplace\s+(?:the\s+)?(.+?)\s+with\s+(?:a\s+|an\s+|the\s+)?(.+?)(?:$|\.|,)/i);
-    if (replaceMatch) {
+    if (replaceMatch && !isRetain && !isNegatedAdd) {
       const oldPart = replaceMatch[1].trim();
       const newPart = replaceMatch[2].trim();
       const oldBase = findBaselineMatch(baseline, oldPart);
       if (oldBase) {
         const eq = isEquivalentWordingPair(`${oldBase.title} ${oldBase.value}`, newPart);
-        addRecord(
+        trackRecord(
           {
             changeType: 'MODIFIED',
             flags: eq.matched ? ['equivalent_wording', 'requires_clarification'] : [],
@@ -878,16 +1046,201 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
     for (const feat of clauseFeatures) {
       // Avoid duplicating photos/hosting already handled as responsibility shifts
       if (feat.key === 'photos' || feat.key === 'hosting') continue;
+      // Avoid duplicating a feature already emitted as a conditional cost threshold
+      if (handledThresholdFeatureKeys.has(feat.key)) continue;
+
+      const rawMatch = clause.text.match(feat.pattern)?.[0] ?? feat.label;
+      const featLabel =
+        feat.key === 'gallery' ? formatGalleryLabel(rawMatch).label : feat.label;
 
       const baseMatch = baseline.findings.find((f) => {
         const hay = `${f.title} ${f.value}`.toLowerCase();
-        if (feat.key === 'online_payment' || feat.key === 'razorpay' || feat.key === 'stripe' || feat.key === 'ecommerce') {
+        if (
+          feat.key === 'online_payment' ||
+          feat.key === 'payment_gateway' ||
+          feat.key === 'razorpay' ||
+          feat.key === 'stripe' ||
+          feat.key === 'paypal' ||
+          feat.key === 'upi' ||
+          feat.key === 'ecommerce'
+        ) {
           return PAYMENT_KEYWORDS.some((kw) => hay.includes(kw));
         }
         return feat.pattern.test(hay);
       });
 
-      // Check exclusion reversal: baseline EXCLUDED it, new request explicitly wants to INCLUDE/INTEGRATE it
+      // Record polarity for cross-clause contradiction & correction detection
+      const canonKey = getCanonicalContradictionKey(feat.key);
+      const occs = featurePolarityMap.get(canonKey) ?? [];
+      if (isRetain) {
+        occs.push({
+          polarity: 'retain',
+          action: 'retain',
+          featKey: feat.key,
+          featLabel,
+          baseMatch,
+          clauseText: clause.text,
+          start: clause.start,
+          end: clause.end,
+          isCorrection: intent.isCorrection,
+          clauseIndex,
+        });
+      } else if (isRemove) {
+        occs.push({
+          polarity: 'negative',
+          action: 'remove',
+          featKey: feat.key,
+          featLabel,
+          baseMatch,
+          clauseText: clause.text,
+          start: clause.start,
+          end: clause.end,
+          isCorrection: intent.isCorrection,
+          clauseIndex,
+        });
+      } else if (isNegatedAdd) {
+        occs.push({
+          polarity: 'negative',
+          action: 'negated_add',
+          featKey: feat.key,
+          featLabel,
+          baseMatch,
+          clauseText: clause.text,
+          start: clause.start,
+          end: clause.end,
+          isCorrection: intent.isCorrection,
+          clauseIndex,
+        });
+      } else {
+        occs.push({
+          polarity: 'positive',
+          action: 'add',
+          featKey: feat.key,
+          featLabel,
+          baseMatch,
+          clauseText: clause.text,
+          start: clause.start,
+          end: clause.end,
+          isCorrection: intent.isCorrection,
+          clauseIndex,
+        });
+      }
+      featurePolarityMap.set(canonKey, occs);
+
+      // Priority A: Explicit RETENTION / NEGATED REMOVAL ("Do not remove the contact form", "Keep the dashboard")
+      if (isRetain && !isRemove) {
+        if (baseMatch && baseMatch.scope === 'included') {
+          matchedBaselineIds.add(baseMatch.id);
+          trackRecord(
+            {
+              changeType: 'UNCHANGED',
+              flags: [],
+              reviewStatus: 'pending',
+              targetFindingId: baseMatch.id,
+              targetTitle: baseMatch.title,
+              targetCategory: baseMatch.category,
+              targetKind: baseMatch.kind,
+              previousValue: baseMatch.value,
+              previousStatus: baseMatch.status,
+              previousScope: baseMatch.scope,
+              proposedValue: baseMatch.value,
+              proposedStatus: baseMatch.status,
+              proposedScope: baseMatch.scope,
+              evidence: [evSpan('Retained requirement')],
+              reason: `Client explicitly requested keeping "${baseMatch.title}" unchanged.`,
+              requiresBudgetReview: false,
+              requiresTimelineReview: false,
+              requiresAcceptanceReview: false,
+            },
+            `retain-${baseMatch.id}`
+          );
+        }
+        // If not in baseline, do NOT add or remove it.
+        continue;
+      }
+
+      // Priority B: Explicit NEGATED ADD ("Do not add an admin dashboard", "Do not allow online payments", "Never have to log in")
+      if (isNegatedAdd && !isRemove) {
+        if (baseMatch && baseMatch.scope === 'excluded') {
+          matchedBaselineIds.add(baseMatch.id);
+          trackRecord(
+            {
+              changeType: 'UNCHANGED',
+              flags: [],
+              reviewStatus: 'pending',
+              targetFindingId: baseMatch.id,
+              targetTitle: baseMatch.title,
+              targetCategory: baseMatch.category,
+              targetKind: baseMatch.kind,
+              previousValue: baseMatch.value,
+              previousStatus: baseMatch.status,
+              previousScope: 'excluded',
+              proposedValue: baseMatch.value,
+              proposedStatus: baseMatch.status,
+              proposedScope: 'excluded',
+              evidence: [evSpan('Consistent exclusion')],
+              reason: `Consistent with the approved baseline exclusion ("${baseMatch.value}").`,
+              requiresBudgetReview: false,
+              requiresTimelineReview: false,
+              requiresAcceptanceReview: false,
+            },
+            `excl-keep-${baseMatch.id}`
+          );
+        } else if (baseMatch && baseMatch.scope === 'included') {
+          // Baseline includes it, new message says "do not allow / do not add / never have to" -> flag for human confirmation (do NOT auto-remove)
+          trackRecord(
+            {
+              changeType: 'UNCHANGED',
+              flags: ['requires_clarification'],
+              reviewStatus: 'needs_clarification',
+              targetFindingId: baseMatch.id,
+              targetTitle: baseMatch.title,
+              targetCategory: baseMatch.category,
+              targetKind: baseMatch.kind,
+              previousValue: baseMatch.value,
+              previousStatus: baseMatch.status,
+              previousScope: baseMatch.scope,
+              proposedValue: `Exclusion requested against baseline "${baseMatch.title}" — confirm whether to remove`,
+              originalProposedValue: `Exclusion requested against baseline "${baseMatch.title}" — confirm whether to remove`,
+              proposedStatus: 'unclear',
+              proposedScope: baseMatch.scope,
+              evidence: [evSpan('Negated requirement')],
+              reason: `New message negatively references "${baseMatch.title}", which is currently in the approved baseline. Confirm whether to retain or remove it.`,
+              suggestedClarification: `Should "${baseMatch.title}" remain in scope or be formally removed?`,
+              requiresBudgetReview: false,
+              requiresTimelineReview: false,
+              requiresAcceptanceReview: true,
+            },
+            `neg-base-${baseMatch.id}`
+          );
+        } else {
+          // Not in baseline: explicit exclusion / clarification — NEVER emit active ADDED!
+          trackRecord(
+            {
+              changeType: 'UNCHANGED',
+              flags: ['requires_clarification'],
+              reviewStatus: 'needs_clarification',
+              targetTitle: featLabel,
+              targetCategory: 'Explicit Exclusion',
+              targetKind: 'exclusion',
+              proposedValue: `Excluded — do not add ${featLabel}`,
+              originalProposedValue: `Excluded — do not add ${featLabel}`,
+              proposedStatus: 'confirmed',
+              proposedScope: 'excluded',
+              evidence: [evSpan('Explicit exclusion')],
+              reason: `Client explicitly requested NOT adding "${featLabel}". No active deliverable added.`,
+              suggestedClarification: `Confirm recording "${featLabel}" as an explicit exclusion in the brief.`,
+              requiresBudgetReview: false,
+              requiresTimelineReview: false,
+              requiresAcceptanceReview: false,
+            },
+            `neg-excl-${feat.key}`
+          );
+        }
+        continue;
+      }
+
+      // Priority C: Exclusion reversal: baseline EXCLUDED it, new request explicitly wants to INCLUDE/INTEGRATE it
       if (
         baseMatch &&
         baseMatch.scope === 'excluded' &&
@@ -895,7 +1248,7 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
         !isFuture &&
         /\b(add|include|integrate|enable|want|need|please|build|set\s*up|connect|accept|now)\b/i.test(clause.text)
       ) {
-        addRecord(
+        trackRecord(
           {
             changeType: 'MODIFIED',
             flags: isConditional
@@ -909,13 +1262,13 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
             previousValue: baseMatch.value,
             previousStatus: baseMatch.status,
             previousScope: 'excluded',
-            proposedValue: `Include ${feat.label}`,
-            originalProposedValue: `Include ${feat.label}`,
+            proposedValue: `Include ${featLabel}`,
+            originalProposedValue: `Include ${featLabel}`,
             proposedStatus: isConditional ? 'unclear' : 'confirmed',
             proposedScope: 'included',
             evidence: [evSpan('Exclusion reversal')],
             reason: `Reverses an explicit exclusion in the approved baseline ("${baseMatch.value}"). Confirm scope, commercial impact, and timeline before accepting.`,
-            suggestedClarification: `Your approved brief excluded ${baseMatch.title.toLowerCase()}. Would you like to formally bring ${feat.label.toLowerCase()} into scope as a revised baseline?`,
+            suggestedClarification: `Your approved brief excluded ${baseMatch.title.toLowerCase()}. Would you like to formally bring ${featLabel.toLowerCase()} into scope as a revised baseline?`,
             isExclusionReversal: true,
             isConditional,
             requiresBudgetReview: true,
@@ -927,10 +1280,9 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
         continue;
       }
 
-      // Check explicit REMOVAL of an active baseline requirement
+      // Priority D: Explicit REMOVAL of an active baseline requirement
       if (baseMatch && baseMatch.scope === 'included' && isRemove) {
-        // Ensure the removal verb isn't just a phrase about something else in the clause
-        addRecord(
+        trackRecord(
           {
             changeType: 'REMOVED',
             flags: isConditional ? ['conditional', 'requires_clarification'] : [],
@@ -956,11 +1308,11 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
         continue;
       }
 
-      // Check equivalent wording (e.g. "Contact form" in baseline vs "Enquiry form" in new request)
+      // Priority E: Equivalent wording (e.g. "Contact form" in baseline vs "Enquiry form" in new request)
       if (baseMatch && !isRemove && !isFuture) {
         const eq = isEquivalentWordingPair(`${baseMatch.title} ${baseMatch.value}`, clause.text);
         if (eq.matched) {
-          addRecord(
+          trackRecord(
             {
               changeType: 'UNCHANGED',
               flags: ['equivalent_wording', 'potential_duplicate', 'requires_clarification'],
@@ -990,9 +1342,9 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
         }
       }
 
-      // Check potential duplicate of already-included item
+      // Priority F: Potential duplicate of already-included item
       if (baseMatch && baseMatch.scope === 'included' && !isRemove && !isModify && isAdd) {
-        addRecord(
+        trackRecord(
           {
             changeType: 'UNCHANGED',
             flags: ['potential_duplicate', 'requires_clarification'],
@@ -1008,7 +1360,7 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
             proposedStatus: baseMatch.status,
             proposedScope: baseMatch.scope,
             evidence: [evSpan('Already in baseline')],
-            reason: `"${feat.label}" appears to duplicate an existing approved requirement ("${baseMatch.title}"). Confirm whether extra functionality is requested.`,
+            reason: `"${featLabel}" appears to duplicate an existing approved requirement ("${baseMatch.title}"). Confirm whether extra functionality is requested.`,
             suggestedClarification: `We already have "${baseMatch.title}" in the approved baseline. Did you need additional functionality beyond what was agreed?`,
             requiresBudgetReview: false,
             requiresTimelineReview: false,
@@ -1019,26 +1371,26 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
         continue;
       }
 
-      // Future / optional scope mention (never becomes active approved deliverable automatically)
-      if ((isFuture || feat.kind === 'future') && !isRemove) {
-        addRecord(
+      // Priority G: Future / optional scope mention (STRICTLY from surrounding language — never hardcoded by feature type!)
+      if (isFuture && !isRemove) {
+        trackRecord(
           {
             changeType: 'ADDED',
             flags: ['future', 'requires_clarification'],
             reviewStatus: 'needs_clarification',
             targetFindingId: baseMatch?.id,
-            targetTitle: feat.label,
+            targetTitle: featLabel,
             targetCategory: 'Future / Optional Scope',
             targetKind: 'future',
             previousValue: baseMatch?.value,
             previousScope: baseMatch?.scope,
-            proposedValue: `${feat.label} (future / optional — not active scope)`,
-            originalProposedValue: `${feat.label} (future / optional — not active scope)`,
+            proposedValue: `${featLabel} (future / optional — not active scope)`,
+            originalProposedValue: `${featLabel} (future / optional — not active scope)`,
             proposedStatus: 'unclear',
             proposedScope: 'future',
             evidence: [evSpan('Future scope mention')],
             reason: `Mentioned with future or optional phrasing. Kept out of active approved deliverables unless explicitly promoted.`,
-            suggestedClarification: `Should ${feat.label.toLowerCase()} remain in future scope only, or be quoted separately for a later phase?`,
+            suggestedClarification: `Should ${featLabel.toLowerCase()} remain in future scope only, or be quoted separately for a later phase?`,
             isFuture: true,
             requiresBudgetReview: false,
             requiresTimelineReview: false,
@@ -1049,35 +1401,28 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
         continue;
       }
 
-      // New feature / page addition (including conditional additions)
+      // Priority H: New feature / page addition (including conditional additions)
       if (!baseMatch && !isRemove) {
-        // Guard: if payment keywords appear as exclusion ("no online payment"), record as excluded, not added
-        if (
-          (feat.key === 'online_payment' || feat.key === 'razorpay' || feat.key === 'stripe') &&
-          /\b(no|without|don'?t|do\s+not|exclude|skip)\b/i.test(clause.text)
-        ) {
-          continue;
-        }
         const flags: ScopeChangeFlag[] = [];
         if (isConditional) flags.push('conditional', 'requires_clarification');
         if (isVague) flags.push('unclear', 'requires_clarification');
-        addRecord(
+        trackRecord(
           {
             changeType: 'ADDED',
             flags,
             reviewStatus: flags.includes('requires_clarification') ? 'needs_clarification' : 'pending',
-            targetTitle: feat.label,
+            targetTitle: featLabel,
             targetCategory: feat.category,
             targetKind: feat.kind,
-            proposedValue: isConditional ? `${feat.label} (conditional — confirm before approving)` : feat.label,
-            originalProposedValue: isConditional ? `${feat.label} (conditional — confirm before approving)` : feat.label,
+            proposedValue: isConditional ? `${featLabel} (conditional — confirm before approving)` : featLabel,
+            originalProposedValue: isConditional ? `${featLabel} (conditional — confirm before approving)` : featLabel,
             proposedStatus: isConditional || isVague ? 'unclear' : 'confirmed',
             proposedScope: isConditional ? 'optional' : 'included',
             evidence: [evSpan(isConditional ? 'Conditional addition' : 'New scope addition')],
             reason: isConditional
-              ? `Conditional request to add "${feat.label}". Kept pending human clarification — HaroFree does not auto-approve conditional additions.`
-              : `Requests adding "${feat.label}", which is not in the approved baseline.`,
-            suggestedClarification: `Please confirm the exact requirements for ${feat.label.toLowerCase()} and whether it should be added to a revised baseline.`,
+              ? `Conditional request to add "${featLabel}". Kept pending human clarification — HaroFree does not auto-approve conditional additions.`
+              : `Requests adding "${featLabel}", which is not in the approved baseline.`,
+            suggestedClarification: `Please confirm the exact requirements for ${featLabel.toLowerCase()} and whether it should be added to a revised baseline.`,
             isConditional,
           },
           `add-${feat.key}`
@@ -1092,13 +1437,16 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
       clauseCurrencies.length === 0 &&
       revCount === null &&
       !dateMention &&
+      !isRetain &&
+      !isNegatedAdd &&
+      !isNegatedBudgetChange &&
       (isVague || (isAdd && /something|extra|more|better|nice|feature|stuff|improve|enhancement/i.test(clause.text)))
     ) {
       // Skip greetings / pure fluff
       if (/^(hi|hello|hey|thanks|thank\s+you|regards|cheers|best)\b/i.test(cLow) && cLow.length < 40) {
         continue;
       }
-      addRecord(
+      trackRecord(
         {
           changeType: 'ADDED',
           flags: ['unclear', 'requires_clarification'],
@@ -1119,11 +1467,11 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
     }
 
     // 8. Fallback explicit removal matching any custom baseline finding title
-    if (isRemove && clauseFeatures.length === 0) {
+    if (isRemove && !isRetain && clauseFeatures.length === 0) {
       for (const bf of baseline.findings.filter((f) => f.scope === 'included')) {
         const bfWords = bf.title.toLowerCase().split(/\W+/).filter((w) => w.length >= 4);
         if (bfWords.length > 0 && bfWords.some((w) => cLow.includes(w))) {
-          addRecord(
+          trackRecord(
             {
               changeType: 'REMOVED',
               flags: isConditional ? ['conditional', 'requires_clarification'] : [],
@@ -1148,6 +1496,101 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
         }
       }
     }
+  }
+
+  // 8b. Cross-clause & cross-sentence FEATURE CONTRADICTION / CORRECTION detection
+  for (const [canonKey, occs] of featurePolarityMap.entries()) {
+    const posOcc = occs.find((o) => o.polarity === 'positive');
+    const negOcc = occs.find((o) => o.polarity === 'negative');
+    const retainOcc = occs.find((o) => o.polarity === 'retain');
+
+    const hasPosVsNeg = Boolean(posOcc && negOcc);
+    const hasRemoveVsRetain = Boolean(negOcc && negOcc.action === 'remove' && retainOcc);
+
+    if (!hasPosVsNeg && !hasRemoveVsRetain) continue;
+
+    const firstOcc = (hasPosVsNeg ? [posOcc!, negOcc!] : [negOcc!, retainOcc!]).sort(
+      (a, b) => a.clauseIndex - b.clauseIndex
+    )[0];
+    const secondOcc = (hasPosVsNeg ? [posOcc!, negOcc!] : [negOcc!, retainOcc!]).sort(
+      (a, b) => a.clauseIndex - b.clauseIndex
+    )[1];
+
+    // Remove any premature ADDED / REMOVED / exclusion record for this conflicting feature
+    const conflictingKeys = new Set<string>();
+    for (const o of occs) {
+      conflictingKeys.add(`add-${o.featKey}`);
+      conflictingKeys.add(`neg-excl-${o.featKey}`);
+      conflictingKeys.add(`future-${o.featKey}`);
+      if (o.baseMatch) {
+        conflictingKeys.add(`remove-${o.baseMatch.id}`);
+        conflictingKeys.add(`excl-rev-${o.baseMatch.id}`);
+        conflictingKeys.add(`excl-keep-${o.baseMatch.id}`);
+        conflictingKeys.add(`neg-base-${o.baseMatch.id}`);
+        conflictingKeys.add(`retain-${o.baseMatch.id}`);
+        conflictingKeys.add(`dup-${o.baseMatch.id}`);
+      }
+    }
+
+    for (let idx = changes.length - 1; idx >= 0; idx--) {
+      const k = recordKeys.get(idx);
+      if (k && conflictingKeys.has(k)) {
+        changes.splice(idx, 1);
+        recordKeys.delete(idx);
+        // Re-index keys after splice
+        const nextMap = new Map<number, string>();
+        for (const [mIdx, mKey] of recordKeys.entries()) {
+          nextMap.set(mIdx > idx ? mIdx - 1 : mIdx, mKey);
+        }
+        recordKeys.clear();
+        for (const [mIdx, mKey] of nextMap.entries()) {
+          recordKeys.set(mIdx, mKey);
+        }
+        emittedKeys.delete(k);
+      }
+    }
+
+    const baseTarget = firstOcc.baseMatch ?? secondOcc.baseMatch;
+    const isSelfCorrection = secondOcc.isCorrection;
+    const displayLabel = baseTarget?.title ?? firstOcc.featLabel;
+
+    addRecord(
+      {
+        changeType: 'MODIFIED',
+        flags: ['conflicting', 'requires_clarification'],
+        reviewStatus: 'needs_clarification',
+        targetFindingId: baseTarget?.id,
+        targetTitle: isSelfCorrection
+          ? `${displayLabel} (correction — confirm final choice)`
+          : `${displayLabel} contradiction`,
+        targetCategory: baseTarget?.category ?? 'Scope Contradiction',
+        targetKind: 'conflict',
+        previousValue: baseTarget?.value,
+        previousStatus: baseTarget?.status,
+        previousScope: baseTarget?.scope,
+        proposedValue: isSelfCorrection
+          ? `Correction detected: "${secondOcc.clauseText}" overrides "${firstOcc.clauseText}" — confirm`
+          : `Conflicting instructions for ${displayLabel} — human decision required`,
+        originalProposedValue: isSelfCorrection
+          ? `Correction detected: "${secondOcc.clauseText}" overrides "${firstOcc.clauseText}" — confirm`
+          : `Conflicting instructions for ${displayLabel} — human decision required`,
+        proposedStatus: 'unclear',
+        proposedScope: baseTarget?.scope ?? 'optional',
+        evidence: [
+          makeEvidenceSpan(changeRequestText, firstOcc.clauseText, firstOcc.start, firstOcc.end, 'Statement A', 'change_request', requestId),
+          makeEvidenceSpan(changeRequestText, secondOcc.clauseText, secondOcc.start, secondOcc.end, isSelfCorrection ? 'Correction statement' : 'Conflicting statement B', 'change_request', requestId),
+        ],
+        reason: isSelfCorrection
+          ? `Earlier instruction ("${firstOcc.clauseText}") was contradicted by an explicit correction ("${secondOcc.clauseText}"). Not auto-applied — confirm the final decision.`
+          : `This request contains contradictory instructions regarding "${displayLabel}". HaroFree will not auto-add or auto-remove it without human clarification.`,
+        suggestedClarification: `Should "${displayLabel}" be included in scope or excluded?`,
+        isConflict: true,
+        requiresBudgetReview: true,
+        requiresTimelineReview: true,
+        requiresAcceptanceReview: true,
+      },
+      `conflict-feat-${canonKey}`
+    );
   }
 
   // 9. Detect INTERNAL CONTRADICTIONS within the same change message (e.g. "5 pages" and "8 pages", or two conflicting budgets)

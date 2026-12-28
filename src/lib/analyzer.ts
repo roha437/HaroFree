@@ -12,6 +12,13 @@ import type {
   TaskOwner,
 } from '../types/harofree.ts';
 import { verifyEvidenceSpans } from './schema.ts';
+import {
+  classifyClauseIntent,
+  extractMonetaryMentions,
+  formatCurrencyAmount,
+  formatGalleryLabel,
+  selectProjectBudgetMentions,
+} from './semantics.ts';
 
 const WORD_NUMBERS: Record<string, number> = {
   one: 1,
@@ -109,13 +116,20 @@ function parseNumberToken(token: string): number | null {
 }
 
 function isNegated(clause: string): boolean {
-  return /\b(no|not|without|never|exclude|excluded|excluding|skip|omit|don't|do not|dont|won't|will not|outside(?:\s+of)?\s+scope|not\s+needed|no\s+need\s+for)\b/i.test(
-    clause
+  const intent = classifyClauseIntent(clause);
+  if (intent.isNegatedRemove || (intent.isRetain && !intent.isRemove)) return false;
+  return (
+    intent.isNegatedAdd ||
+    intent.isRemove ||
+    /\b(no|not|without|never|exclude|excluded|excluding|skip|omit|don['’]?t|do not|dont|won['’]?t|will not|must not|cannot|can['’]?t|outside(?:\s+of)?\s+scope|not\s+needed|no\s+need\s+for|no\s+longer\s+(?:needed|required|want)|avoid\s+adding|never\s+have\s+to)\b/i.test(
+      clause
+    )
   );
 }
 
 function isOptionalOrFuture(clause: string): boolean {
-  return /\b(maybe|might|possibly|perhaps|later|future|phase\s*2|v2|version\s*2|eventually|nice\s+to\s+have|if\s+budget\s+allows|down\s+the\s+road|could\s+add|optional|someday|not\s+right\s+now)\b/i.test(
+  if (classifyClauseIntent(clause).isFuture) return true;
+  return /\b(maybe|might|possibly|perhaps|later|future|phase\s*2|v2|version\s*2|eventually|nice\s+to\s+have|if\s+budget\s+(?:allows|permits)|down\s+the\s+road|could\s+add|optional|someday|not\s+right\s+now|next\s+year)\b/i.test(
     clause
   );
 }
@@ -606,7 +620,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       id: 'feat-payments',
       title: 'Online payments',
       category: 'Functional Requirement',
-      regex: /\b(?:stripe\s+payments?|razorpay(?:\s+checkout)?|online\s+payments?|payments?|payment\s+gateway|paypal|checkout)\b/i,
+      regex: /\b(?:stripe\s+payments?|razorpay(?:\s+checkout)?|paypal|upi(?:\s+payments?)?|online\s+payments?|payments?|payment\s+gateway|checkout)\b/i,
       groupKey: 'payments',
       valuePositive: 'Online payment integration',
       valueExcluded: 'Online payments excluded',
@@ -689,12 +703,60 @@ export function analyseLocal(originalText: string): AnalysisResult {
       id: 'feat-ai-chatbot',
       title: 'AI chatbot',
       category: 'Functional Requirement',
-      regex: /\bai\s+chatbot\b/i,
+      regex: /\b(?:ai\s+)?chat\s*bot\b/i,
       groupKey: 'ai-chatbot',
       valuePositive: 'AI chatbot',
       valueExcluded: 'AI chatbot excluded',
       valueOptional: 'AI chatbot (optional / future scope)',
       taskTitle: 'Integrate AI chatbot',
+      owner: 'Developer',
+    },
+    {
+      id: 'feat-gallery',
+      title: 'Product gallery',
+      category: 'Functional Requirement',
+      regex: /\b(?:(?:product|image|photo|portfolio)\s+)?gallery(?:\s+(?:page|section))?\b/i,
+      groupKey: 'gallery',
+      valuePositive: 'Gallery',
+      valueExcluded: 'Gallery excluded',
+      valueOptional: 'Gallery (optional/future)',
+      taskTitle: 'Build gallery',
+      owner: 'Developer',
+    },
+    {
+      id: 'feat-admin-dashboard',
+      title: 'Admin dashboard / panel',
+      category: 'Functional Requirement',
+      regex: /\b(?:admin\s+(?:panel|dashboard|portal)|dashboard|cms)\b/i,
+      groupKey: 'admin-dashboard',
+      valuePositive: 'Admin dashboard / panel',
+      valueExcluded: 'Admin dashboard excluded',
+      valueOptional: 'Admin dashboard (optional/future)',
+      taskTitle: 'Build admin dashboard',
+      owner: 'Developer',
+    },
+    {
+      id: 'feat-login',
+      title: 'User login / authentication',
+      category: 'Functional Requirement',
+      regex: /\b(?:log\s*in|sign\s*in|user\s+auth(?:entication)?|authentication|user\s+accounts?)\b/i,
+      groupKey: 'login-auth',
+      valuePositive: 'User login / authentication',
+      valueExcluded: 'User login excluded',
+      valueOptional: 'User login (optional/future)',
+      taskTitle: 'Implement user login',
+      owner: 'Developer',
+    },
+    {
+      id: 'feat-faq',
+      title: 'FAQ',
+      category: 'Functional Requirement',
+      regex: /\bfaq(?:s)?(?:\s+(?:page|section))?\b/i,
+      groupKey: 'faq',
+      valuePositive: 'FAQ',
+      valueExcluded: 'FAQ excluded',
+      valueOptional: 'FAQ (optional/future)',
+      taskTitle: 'Build FAQ section',
       owner: 'Developer',
     },
     {
@@ -727,9 +789,8 @@ export function analyseLocal(originalText: string): AnalysisResult {
     while ((m = re.exec(text)) !== null) {
       const mStart = m.index;
       const mEnd = mStart + m[0].length;
-      // Do not double-extract a feature (e.g. "Blog") that only appears inside a conflicted named-page list
+      // Do not double-extract a feature (e.g. "Blog" or "Gallery") that only appears inside a named-page list
       if (
-        willHavePageConflict &&
         preNamedPageMatch &&
         mStart >= preNamedPageMatch.start &&
         mEnd <= preNamedPageMatch.end
@@ -744,10 +805,13 @@ export function analyseLocal(originalText: string): AnalysisResult {
       const sub = subClauses.find((sc) => mStart >= sc.start && mStart < sc.end) ?? clause;
 
       let polarity: Occ['polarity'] = 'included';
+      const subIntent = classifyClauseIntent(sub.text);
       if (isQuestionClause(sub.text)) polarity = 'question';
-      else if (isOptionalOrFuture(sub.text)) polarity = 'optional';
-      else if (isNegated(sub.text)) {
-        // Distinguish "No online ordering needed right now" -> excluded
+      else if (subIntent.isFuture || isOptionalOrFuture(sub.text)) polarity = 'optional';
+      else if (subIntent.isNegatedRemove || subIntent.isRetain) {
+        polarity = 'included';
+      } else if (isNegated(sub.text)) {
+        // Distinguish "No online ordering needed right now" / "Do not add an admin dashboard" -> excluded
         polarity = 'excluded';
       }
 
@@ -755,9 +819,20 @@ export function analyseLocal(originalText: string): AnalysisResult {
       if (!span) continue;
 
       const existing = groupOccurrences.get(key) ?? [];
-      // Skip duplicate match inside the exact same sub-clause (e.g. "Stripe payments" and "payments")
-      const alreadyInSub = existing.some((o) => o.span.start >= sub.start && o.span.end <= sub.end && o.polarity === polarity);
-      if (!alreadyInSub) {
+      // Skip duplicate match inside the exact same sub-clause (e.g. "Razorpay" + "online payments")
+      // Prefer a specific payment provider over generic "online payments"
+      const existingIdx = existing.findIndex(
+        (o) => o.span.start >= sub.start && o.span.end <= sub.end && o.polarity === polarity
+      );
+      if (existingIdx !== -1) {
+        const isNewSpecificPayment =
+          key === 'payments' && /\b(razorpay|stripe|paypal|upi)\b/i.test(span.quote);
+        const isOldGenericPayment =
+          key === 'payments' && !/\b(razorpay|stripe|paypal|upi)\b/i.test(existing[existingIdx].span.quote);
+        if (isNewSpecificPayment && isOldGenericPayment) {
+          existing[existingIdx] = { def, span, clauseText: sub.text.trim(), polarity };
+        }
+      } else {
         existing.push({ def, span, clauseText: sub.text.trim(), polarity });
         groupOccurrences.set(key, existing);
       }
@@ -851,11 +926,17 @@ export function analyseLocal(originalText: string): AnalysisResult {
     if (includedOccs.length > 0) {
       const pos = includedOccs[0];
       const isColor = pos.def.id === 'feat-color-constraint';
+      const isGallery = pos.def.id === 'feat-gallery';
+      const galleryInfo = isGallery ? formatGalleryLabel(pos.span.quote) : null;
+      const title = galleryInfo ? galleryInfo.label : pos.def.title;
+      const value = galleryInfo
+        ? galleryInfo.label
+        : pos.span.quote.charAt(0).toUpperCase() + pos.span.quote.slice(1);
       addFinding({
         id: pos.def.id,
         category: pos.def.category,
-        title: pos.def.title,
-        value: isColor ? pos.span.quote.charAt(0).toUpperCase() + pos.span.quote.slice(1) : pos.span.quote.charAt(0).toUpperCase() + pos.span.quote.slice(1),
+        title,
+        value,
         status: 'confirmed',
         scope: 'included',
         evidence: [pos.span],
@@ -938,34 +1019,109 @@ export function analyseLocal(originalText: string): AnalysisResult {
     });
   }
 
-  // --- 6. Budget constraints (max/cap vs approximate + conditional increase) + Conflict detection ---
-  const budgetMatches: Array<{ span: EvidenceSpan; clause: string; isMax: boolean; isApprox: boolean; isConditional: boolean; amount: number; rawAmount: string }> = [];
-  const budgetRe = /\b((?:max(?:imum)?\s+)?budget(?:\s+cap|\s+ceiling)?\s*(?:is|of|:)?\s*(?:about|around|approx(?:imately)?|roughly|up\s+to)?\s*[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?|increase\s+(?:it\s+)?to\s+[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?(?:\s+if\s+necessary)?|up\s+to\s+[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?|(?:around|approx(?:imately)?|roughly)\s+[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?|[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?\s*(?:max(?:imum)?|budget|cap))/gi;
-  let bm: RegExpExecArray | null;
-  while ((bm = budgetRe.exec(text)) !== null) {
-    // Strip any trailing comma/whitespace accidentally attached to digits
-    const trimmedMatch = bm[0].replace(/[\s,.;:]+$/, '');
-    const sp = makeSpan(text, bm.index, bm.index + trimmedMatch.length);
+  // --- 6. Budget constraints (context-aware role extraction) + Conflict detection ---
+  const allMoney = extractMonetaryMentions(text);
+  const roleBudgetMentions = selectProjectBudgetMentions(allMoney);
+  const budgetMatches: Array<{ span: EvidenceSpan; clause: string; isMax: boolean; isApprox: boolean; isConditional: boolean; isAmbiguous: boolean; amount: number; rawAmount: string; symbol: string }> = [];
+
+  for (const m of roleBudgetMentions) {
+    const clause = clauses.find((c) => m.start >= c.start && m.start < c.end);
+    const clauseText = clause ? clause.text : text.slice(Math.max(0, m.start - 40), Math.min(text.length, m.end + 40));
+    const spanStart = clause ? Math.max(clause.start, m.start - 28) : m.start;
+    const spanEnd = Math.min(text.length, m.end + (/\s+max(?:imum)?\b/i.test(text.slice(m.end, m.end + 12)) ? 12 : 0));
+    const rawCtx = text.slice(Math.max(0, m.start - 32), Math.min(text.length, m.end + 28));
+    // Prefer exact compact budget span around the amount
+    const localRe = /(?:(?:max(?:imum)?\s+)?budget(?:\s+cap|\s+ceiling)?\s*(?:is|of|:)?\s*(?:about|around|approx(?:imately)?|roughly|up\s+to)?\s*|increase\s+(?:it\s+)?to\s+|up\s+to\s+|(?:around|approx(?:imately)?|roughly)\s+)?$/i;
+    const prefixMatch = text.slice(Math.max(0, m.start - 42), m.start).match(localRe);
+    const adjStart = prefixMatch && prefixMatch.index !== undefined ? Math.max(0, m.start - 42) + prefixMatch.index : spanStart;
+    const sp = makeSpan(text, adjStart, m.end) ?? makeSpan(text, m.start, m.end);
     if (!sp) continue;
-    const rawAmtMatch = sp.quote.match(/[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?/);
-    const rawAmount = rawAmtMatch ? normalizeCurrency(rawAmtMatch[0]).replace(/,+$/, '') : sp.quote;
-    const isApprox = /\b(about|around|approx|approximately|roughly|estimate|maybe)\b/i.test(sp.quote);
-    const isMax = /\b(max|maximum|cap|ceiling|up\s+to|no\s+more\s+than|at\s+most)\b/i.test(sp.quote);
-    const isConditional = /\b(increase|if\s+necessary|flexible|can\s+stretch|willing\s+to\s+go)\b/i.test(sp.quote);
+
+    const isConditional =
+      /\b(increase|if\s+necessary|flexible|can\s+stretch|willing\s+to\s+go|still\s+deciding|undecided|not\s+sure)\b/i.test(rawCtx) ||
+      (m.role === 'ambiguous_range');
+    const isMax = m.isMaximum || /\b(max|maximum|cap|ceiling|up\s+to|no\s+more\s+than|at\s+most)\b/i.test(rawCtx);
+    const isApprox = m.isApproximate || /\b(about|around|approx|approximately|roughly|estimate|maybe)\b/i.test(rawCtx);
+    const displayAmt = m.raw.match(/\b(?:k|thousand|lakh|lakhs|lac|lacs|cr|crores?|rupees?|dollars?|pounds?|euros?)\b/i)
+      ? `${formatCurrencyAmount(m.symbol, m.amount)}`
+      : normalizeCurrency(m.raw).replace(/,+$/, '');
+
+    // Preserve tight phrasing span when sentence contains budget wording
+    const tightSpan = sp.start <= m.start && sp.end >= m.end ? sp : makeSpan(text, m.start, m.end)!;
+    // Also detect "if necessary" directly following for evidence clarity
+    const ifNec = text.slice(m.end, m.end + 14).match(/^\s+if\s+necessary/i);
+    const finalSpan = ifNec ? (makeSpan(text, tightSpan.start, m.end + ifNec[0].length) ?? tightSpan) : tightSpan;
+
     budgetMatches.push({
-      span: sp,
-      clause: sp.quote,
+      span: finalSpan,
+      clause: clauseText,
       isMax,
       isApprox,
       isConditional,
-      amount: parseAmountNumeric(rawAmount),
-      rawAmount,
+      isAmbiguous: m.role === 'ambiguous_range',
+      amount: m.amount,
+      rawAmount: displayAmt,
+      symbol: m.symbol,
     });
   }
 
+  // Fallback for legacy patterns not tagged by role (e.g. "increase it to ₹40,000 if necessary")
+  if (budgetMatches.length < 2) {
+    const legacyBudgetRe = /\b((?:max(?:imum)?\s+)?budget(?:\s+cap|\s+ceiling)?\s*(?:is|of|:)?\s*(?:about|around|approx(?:imately)?|roughly|up\s+to)?\s*[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?|increase\s+(?:it\s+)?to\s+[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?(?:\s+if\s+necessary)?|up\s+to\s+[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?|(?:around|approx(?:imately)?|roughly)\s+[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?|[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?\s*(?:max(?:imum)?|budget|cap))/gi;
+    let bm: RegExpExecArray | null;
+    while ((bm = legacyBudgetRe.exec(text)) !== null) {
+      const trimmedMatch = bm[0].replace(/[\s,.;:]+$/, '');
+      const sp = makeSpan(text, bm.index, bm.index + trimmedMatch.length);
+      if (!sp) continue;
+      const amtNum = parseAmountNumeric(sp.quote);
+      // Skip if this exact amount was already captured or is a feature threshold / non-budget cost
+      if (budgetMatches.some((x) => x.amount === amtNum)) continue;
+      const isNonBudget = allMoney.some(
+        (mm) =>
+          mm.start >= sp.start &&
+          mm.end <= sp.end &&
+          mm.role !== 'unknown' &&
+          mm.role !== 'project_budget' &&
+          mm.role !== 'revised_budget' &&
+          mm.role !== 'ambiguous_range'
+      );
+      if (isNonBudget) continue;
+      const rawAmtMatch = sp.quote.match(/[₹$€£]\s?\d[\d,]*(?:\.\d{1,2})?/);
+      const rawAmount = rawAmtMatch ? normalizeCurrency(rawAmtMatch[0]).replace(/,+$/, '') : sp.quote;
+      budgetMatches.push({
+        span: sp,
+        clause: sp.quote,
+        isMax: /\b(max|maximum|cap|ceiling|up\s+to|no\s+more\s+than|at\s+most)\b/i.test(sp.quote),
+        isApprox: /\b(about|around|approx|approximately|roughly|estimate|maybe)\b/i.test(sp.quote),
+        isConditional: /\b(increase|if\s+necessary|flexible|can\s+stretch|willing\s+to\s+go)\b/i.test(sp.quote),
+        isAmbiguous: false,
+        amount: amtNum,
+        rawAmount,
+        symbol: rawAmount[0] ?? '₹',
+      });
+    }
+    budgetMatches.sort((a, b) => a.span.start - b.span.start);
+  }
+
   const uniqueAmounts = [...new Set(budgetMatches.map((b) => b.amount))];
-  const hasConditionalBudget = budgetMatches.length >= 2 && uniqueAmounts.length >= 2 && budgetMatches.some((b) => b.isConditional);
-  if (hasConditionalBudget) {
+  const hasAmbiguousBudget = budgetMatches.some((b) => b.isAmbiguous);
+  const hasConditionalBudget =
+    budgetMatches.length >= 2 && uniqueAmounts.length >= 2 && budgetMatches.some((b) => b.isConditional);
+  if (hasAmbiguousBudget && uniqueAmounts.length >= 2) {
+    const first = budgetMatches[0];
+    const second = budgetMatches.find((b) => b.amount !== first.amount) ?? budgetMatches[1];
+    addFinding({
+      id: 'budget-cap',
+      category: 'Commercial Constraint',
+      title: 'Maximum budget',
+      value: `${first.rawAmount} or ${second.rawAmount} (undecided — confirm firm budget)`,
+      status: 'unclear',
+      scope: 'included',
+      evidence: [first.span, second.span],
+      explanation: `Client has not finalized the budget between ${first.rawAmount} and ${second.rawAmount}. Confirm the approved amount before finalizing scope.`,
+      kind: 'constraint',
+    });
+  } else if (hasConditionalBudget) {
     addFinding({
       id: 'budget-cap',
       category: 'Commercial Constraint',
@@ -1302,7 +1458,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
 
 function splitSubClauses(clause: string, baseOffset: number): ClauseSpan[] {
   const result: ClauseSpan[] = [];
-  const re = /,\s*but\b|\bbut\b|\bhowever\b/gi;
+  const re = /,\s*(?:but|however|yet)\b|\b(?:but|however|yet)\b/gi;
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(clause)) !== null) {

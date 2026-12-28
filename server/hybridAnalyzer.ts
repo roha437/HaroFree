@@ -1,4 +1,5 @@
 import type { AnalysisResult, EvidenceSpan, Finding } from '../src/types/harofree.ts';
+import { classifyClauseIntent } from '../src/lib/semantics.ts';
 import { GEMINI_MODEL, type GeminiRawAnalysis, type GeminiRawFinding } from './geminiClient.ts';
 
 export interface VerificationSummary {
@@ -19,10 +20,10 @@ export type GeminiRunner = (text: string, signal?: AbortSignal) => Promise<Gemin
 export type LocalAnalyzer = (text: string) => AnalysisResult;
 
 const NEGATION_PATTERN =
-  /\b(don['’]?t\s+want|do\s+not\s+want|don['’]?t\s+need|do\s+not\s+need|no\s+online\s+payment|not\s+needed|not\s+required|without\s+(?:any\s+)?\w+|exclude|excluding|skip\s+\w+|avoid\s+\w+|never\s+include)\b/i;
+  /\b(don['’]?t\s+(?:want|need|add|include|allow)|do\s+not\s+(?:want|need|add|include|allow)|no\s+online\s+payment|not\s+needed|not\s+required|no\s+longer\s+(?:needed|required)|without\s+(?:any\s+)?\w+|exclude|excluding|skip\s+\w+|avoid\s+(?:adding\s+)?\w+|never\s+(?:include|add|allow|have\s+to))\b/i;
 
 const FUTURE_PATTERN =
-  /\b(in\s+the\s+future|maybe\s+(?:we\s+can\s+)?add|maybe\s+later|phase\s*2|version\s*2|v2\b|next\s+version|later\s+on|eventually|someday|might\s+add|down\s+the\s+line|future\s+enhancement)\b/i;
+  /\b(in\s+the\s+future|next\s+year|next\s+phase|next\s+release|maybe\s+(?:we\s+can\s+)?add|maybe\s+later|phase\s*2|version\s*2|v2\b|next\s+version|later\s+on|eventually|someday|might\s+add|down\s+the\s+line|future\s+enhancement)\b/i;
 
 const CONDITIONAL_PATTERN =
   /\b(if\s+necessary|if\s+needed|if\s+possible|depending\s+on|subject\s+to|only\s+if|provided\s+that|unless\s+\w+|up\s+to\s+[\d₹$£€.,]+(?:\s*(?:k|lakh|lakhs|cr|crore))?\s+if)\b/i;
@@ -209,7 +210,7 @@ function isSubstantialDuplicate(a: Finding, b: Finding): boolean {
   // Same semantic topic for common features/responsibilities
   const valueA = normalizeToken(a.value);
   const valueB = normalizeToken(b.value);
-  const pairTokens = ['logo', 'product description', 'contact form', 'razorpay', 'payment', 'chatbot', 'mobile app', 'photo'];
+  const pairTokens = ['logo', 'product description', 'contact form', 'razorpay', 'payment', 'chatbot', 'mobile app', 'photo', 'gallery', 'admin dashboard', 'admin panel'];
   for (const tok of pairTokens) {
     const aHas = titleA.includes(tok) || valueA.includes(tok);
     const bHas = titleB.includes(tok) || valueB.includes(tok);
@@ -287,16 +288,20 @@ function verifySingleGeminiFinding(
   }
 
   // Rule 3: Negation guard — prevent explicitly excluded statements from staying confirmed included
+  // (never downgrade "do not remove" / "keep" retention phrases!)
+  const quoteIntent = spans.length > 0 ? classifyClauseIntent(combinedQuote) : null;
+  const isRetainOrNegRemove = Boolean(quoteIntent && (quoteIntent.isNegatedRemove || (quoteIntent.isRetain && !quoteIntent.isRemove)));
   if (
     spans.length > 0 &&
     scope === 'included' &&
     status === 'confirmed' &&
     !raw.conflictGroup &&
-    NEGATION_PATTERN.test(combinedQuote)
+    !isRetainOrNegRemove &&
+    (NEGATION_PATTERN.test(combinedQuote) || quoteIntent?.isNegatedAdd)
   ) {
     scope = 'excluded';
     downgraded = true;
-    if (!/exclu|negat|not included|don't want|without/i.test(explanation)) {
+    if (!/exclu|negat|not included|don't want|without|do not add/i.test(explanation)) {
       explanation = `${explanation} Source phrase expresses an exclusion or negative requirement.`;
     }
   }
