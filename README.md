@@ -12,7 +12,7 @@ It helps freelancers, developers, designers and small teams understand client ex
 
 ---
 
-## 🏆 Hackathon Information
+## Hackathon Information
 
 | Category | Details |
 |---|---|
