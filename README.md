@@ -1,14 +1,18 @@
-# HaroFree
+# HaroFree V3
 
 ### Clarity before creation.
 
-An AI-assisted project scope clarification platform that transforms vague client requests into clear, editable and evidence-backed project briefs.
+[Live Website](https://harofree.ai.studio/) · [Try Workspace](https://harofree.ai.studio/#/workspace) · [Backup Deployment](https://harofree-129334971845.asia-east1.run.app/)
 
-[Live Website](https://harofree-129334971845.asia-east1.run.app/) | [Try HaroFree](https://harofree-129334971845.asia-east1.run.app/#/workspace) | [Backend Health](https://harofree-129334971845.asia-east1.run.app/api/v1/health)
+HaroFree is an AI-assisted project brief review platform that converts vague, incomplete and contradictory client requests into structured, editable and evidence-backed project briefs.
+
+It helps freelancers, developers, designers and small teams understand client expectations, identify missing decisions, prevent scope creep and manage changing requirements before development begins.
+
+**No signup required. No API key required for local analysis.**
 
 ---
 
-## Hackathon Information
+## 🏆 Hackathon Information
 
 | Category | Details |
 |---|---|
@@ -17,220 +21,361 @@ An AI-assisted project scope clarification platform that transforms vague client
 | Team Name | Lighting star |
 | Project Name | HaroFree |
 | Problem Statement | BriefReady – Project Brief Review |
-| Submission Stage | Round 2 — The Build |
+| Submission | Round 3 – The Final Round |
+| Version | V3 |
+| Deployment | Google Cloud Run |
+| Automated Tests | 152 Passed |
 
 ---
 
 ## 1. Problem Statement
 
-Freelancers, developers, designers and small teams frequently receive incomplete project requests through emails, messaging applications and informal conversations.
+Freelancers and development teams frequently receive incomplete, ambiguous and contradictory project requirements through emails, conversations and messaging applications.
 
-Consider the following client request.
+A typical client request might look like this:
 
-> Build a modern website quickly.
+> I need a modern five-page website with online payments. My budget is ₹30,000. I need it ASAP. We might add a mobile application later. I don't want online payments for now.
 
-This request leaves several important decisions unanswered.
+This creates several challenges:
 
-- How many pages are required?
-- What functionality should be included?
-- Who will provide the content?
-- What does modern mean to the client?
-- What is the actual deadline?
-- How will project completion be evaluated?
+- Unclear project requirements.
+- Contradictory instructions.
+- Missing responsibilities.
+- Undefined acceptance criteria.
+- Ambiguous budgets and deadlines.
+- Uncontrolled scope changes.
+- Repeated client communication.
+- Rework and delivery disputes.
 
-Unresolved requirements can lead to misunderstandings, scope creep, repeated revisions, unexpected costs and delivery delays.
-
-HaroFree helps identify these uncertainties before development begins.
-
----
-
-## 2. Proposed Solution
-
-HaroFree analyses an unstructured client request and converts it into a structured project brief while preserving the client's original wording.
-
-The platform separates explicit requirements from ambiguous statements, missing decisions, contradictions and future possibilities.
-
-Every generated brief remains editable and subject to human review.
-
-### Core principles
-
-- Evidence-backed requirement extraction
-- Transparent identification of uncertainty
-- No silent assumption of missing requirements
-- Human-controlled decisions
-- Privacy-conscious processing
-- Accessible local analysis without an API key
+These problems can increase development costs, delay delivery and create misunderstandings between clients and service providers.
 
 ---
 
-## 3. Live Demonstration
+## 2. Our Solution
 
-**Website**
+HaroFree provides an evidence-backed workflow that helps users transform unstructured client communication into actionable project decisions.
 
-https://harofree-129334971845.asia-east1.run.app/
+It combines deterministic local analysis, optional Gemini AI analysis, evidence verification and human approval.
 
-No registration is required.
+The platform helps users answer six important questions.
 
-### Try this sample request
+- What exactly has the client requested?
+- What information is missing?
+- Which requirements contradict each other?
+- Who is responsible for each deliverable?
+- Which decisions are blocking progress?
+- What has changed since the original scope was approved?
 
-> I need a modern three-page website for my bakery with Home, About, Menu, Gallery and Contact pages. Include a contact form. I will provide the photographs. My maximum budget is ₹30,000. I need it ASAP. We might add online ordering in the future.
-
-### Expected interpretation
-
-| Requirement | Classification |
-|---|---|
-| Bakery website | Confirmed |
-| Contact form | Confirmed |
-| Client-provided photographs | Confirmed |
-| ₹30,000 maximum budget | Confirmed constraint |
-| Modern design | Unclear |
-| ASAP deadline | Unclear |
-| Three pages versus five named pages | Conflict |
-| Online ordering | Future scope |
-| Hosting responsibility | Missing |
-| Acceptance criteria | Missing |
-
-The conflicting page count should remain unresolved until the client clarifies the intended structure.
+Every important decision remains reviewable and editable by the user.
 
 ---
 
-## 4. Product Workflow
+## 3. Three Round 2 Commitments Delivered
 
-1. Paste a client project request.
-2. Review and optionally mask sensitive information.
-3. Select Local Analysis or Gemini AI + Local Verification.
-4. Approve outgoing text when using Gemini.
-5. Extract and classify project requirements.
-6. Review supporting evidence and contradictions.
-7. Edit the structured project brief.
-8. Manage confirmed deliverables.
-9. Generate prioritised client clarification questions.
-10. Copy or export the reviewed document.
+All three improvements committed during Round 2 have been implemented in Round 3.
 
----
+### 3.1 Decision Dependency Mapping
 
-## 5. Key Features
+Identifies relationships between unresolved decisions and affected deliverables.
 
-### Evidence-backed requirement extraction
+**Capabilities**
 
-Each supported requirement is linked to the relevant phrase in the original client message.
+- Dependency mapping between requirements and deliverables.
+- Identification of blocked tasks.
+- Decision impact analysis.
+- Dependency-based question prioritisation.
+- Manual question ordering.
+- Automatic updates when requirements change.
+- Consistent question ordering across previews, clipboard and exports.
 
-Users can inspect the evidence behind individual findings.
+**Example**
 
-### Requirement classification
+If online payment requirements are unresolved, payment-related deliverables remain blocked until the decision is clarified.
 
-| Status | Meaning |
-|---|---|
-| 🟢 Confirmed | Explicitly supported by the client request |
-| 🟠 Unclear | Mentioned but insufficiently defined |
-| 🔴 Missing | An important decision remains unstated |
-| 🟣 Conflict | Two or more requirements contradict each other |
-| ⚪ Excluded | Explicitly excluded from current scope |
-| 🔵 Future | Potential future enhancement |
+[View Dependency Engine](src/lib/dependencyEngine.ts)
 
-### Contradiction detection
+### 3.2 Client Response Validation
 
-HaroFree identifies inconsistent requirements and presents them for clarification.
+Allows users to paste client replies and compare them against outstanding clarification questions.
 
-Examples include:
+**Capabilities**
 
-- Three requested pages versus five named pages.
-- Online payment integration alongside a request to exclude payments.
-- Conflicting feature requirements.
+- Answered question detection.
+- Partially answered question detection.
+- Unanswered question identification.
+- Conflicting reply detection.
+- Unclear response identification.
+- Before-and-after requirement comparison.
+- Exact reply evidence highlighting.
+- Individual approval and rejection.
+- Guarded bulk approval.
+- Duplicate reply detection.
+- Reply history.
+- Potential new scope identification.
+- Undo and redo support.
 
-### Ambiguity detection
+Client responses require human approval before they modify the working project requirements.
 
-The application identifies subjective and open-ended expressions such as:
+[View Reply Analysis Engine](src/lib/replyAnalyzer.ts)
 
-- Modern
-- Simple
-- Professional
-- Premium
-- ASAP
-- Very fast
-- Quickly
+### 3.3 Approved Scope Change Comparison
 
-These expressions require clarification before they become measurable commitments.
+Allows users to freeze an approved project scope and compare future client requests against it.
 
-### Interactive evidence review
+**Capabilities**
 
-- Original client message preservation
-- Source phrase highlighting
-- Evidence-linked findings
-- Requirement filtering
-- Classification editing
-- Side-by-side conflict review
+- Approved scope baseline creation.
+- Immutable version snapshots.
+- Added requirement detection.
+- Modified requirement detection.
+- Removed requirement detection.
+- Unchanged requirement identification.
+- Future and conditional scope detection.
+- Exclusion reversal detection.
+- Dependency-based impact analysis.
+- Change acceptance and rejection.
+- Working revision management.
+- Version history and comparison.
+- Previous version restoration as a new version.
+- Scope change report export.
 
-### Editable project brief
+An existing requirement remains in the baseline when a new client message simply omits it.
 
-- Structured brief generation
-- Thirteen editable sections
-- Confirmed project details
-- To be confirmed placeholders
-- Undo and redo
-- Copy functionality
-
-### Deliverables checklist
-
-- Confirmed deliverable tracking
-- Client and developer responsibilities
-- Interactive task completion
-- Evidence references
-- Separate unresolved decisions
-
-### Prioritised client questions
-
-- High, medium and low priorities
-- Editable clarification questions
-- Question reordering
-- Include and exclude controls
-- Ready-to-send client message
-- Copy selected questions
-
-### Document export
-
-- PDF
-- Markdown
-- Plain text
-- Section selection
-- Document preview
-
-### Responsive interface
-
-- Desktop, tablet and mobile layouts
-- Light and dark themes
-- Pistachio Green visual identity
-- Loading, empty and error states
+[View Scope Comparison Engine](src/lib/scopeComparison.ts)
 
 ---
 
-## 6. What Makes HaroFree Different?
+## 4. Complete Feature List
 
-### Hybrid AI and deterministic verification
+### Intelligent Requirement Analysis
 
-HaroFree combines Gemini's language understanding with deterministic verification rules.
+- Local deterministic analysis.
+- Optional Gemini AI analysis.
+- Evidence-backed requirement extraction.
+- Ambiguity detection.
+- Contradiction detection.
+- Missing decision identification.
+- Budget extraction.
+- Timeline extraction.
+- Responsibility identification.
+- Conditional requirement detection.
+- Future scope classification.
+- Explicit exclusion detection.
+- Payment provider deduplication.
+- Project brief completeness calculation.
 
-Generated findings are checked against the original request before being accepted as supported requirements.
+### Requirements and Evidence
 
-### Evidence traceability
+- Editable requirements.
+- Exact source text highlighting.
+- Requirement status filtering.
+- Side-by-side contradiction review.
+- Evidence traceability.
+- Human-controlled conflict resolution.
+- Undo and redo functionality.
 
-Users can inspect the original source behind a requirement and independently evaluate the interpretation.
+### Project Brief
 
-### Conflict-aware scope management
+- Structured editable project brief.
+- Confirmed deliverables.
+- Client and developer responsibilities.
+- Unassigned responsibility identification.
+- Project exclusions.
+- Future requirements.
+- Outstanding decisions.
+- Acceptance criteria.
+- Budget and timeline information.
 
-Contradictory requirements are presented for clarification instead of silently choosing one interpretation.
+### Deliverables Checklist
 
-### Local analysis fallback
+- Automatically generated tasks.
+- Task completion tracking.
+- Responsibility-based filtering.
+- Blocked deliverable identification.
+- Dependency-aware task updates.
+- Separation of future and active requirements.
 
-Users can continue reviewing requirements when external AI services are unavailable, rate-limited or unconfigured.
+### Client Communication
 
-### Connected editing
+- Prioritised clarification questions.
+- Editable client-ready messages.
+- Question selection and reordering.
+- Dependency impact sorting.
+- Clipboard support.
+- Client response validation.
+- Reply history.
 
-Changes to requirement classifications can update dependent brief content, deliverables and clarification questions.
+### Scope Management
 
-### Privacy-conscious architecture
+- Approved scope freezing.
+- Change request comparison.
+- Impact analysis.
+- Version history.
+- Immutable approved versions.
+- Scope revision approval.
+- Scope change reports.
 
-Local analysis is available by default. External AI processing requires explicit user approval.
+### Export Options
+
+- PDF export.
+- Markdown export.
+- Plain text export.
+- Clipboard copy.
+- Printable project briefs.
+- Draft and approved report labelling.
+- Indian Rupee symbol support.
+- Confidential source text excluded by default.
+
+### Privacy and Reliability
+
+- Local-first analysis.
+- Optional AI consent workflow.
+- Sensitive information masking.
+- Server-side API key management.
+- Rate limiting.
+- Request deduplication.
+- Timeout handling.
+- Local fallback when Gemini is unavailable.
+- Opt-in local draft recovery.
+- Unsaved changes warning.
+- Duplicate action protection.
+- Stale response protection.
+
+### User Experience
+
+- Pistachio Green design system.
+- Light and dark themes.
+- Responsive desktop, tablet and mobile layouts.
+- Mobile bottom navigation.
+- Built-in example requests.
+- Empty states and contextual guidance.
+- Confirmation dialogs.
+- Keyboard interaction support.
+- No mandatory authentication.
+
+---
+
+## 5. Try HaroFree
+
+[Launch HaroFree](https://harofree.ai.studio/)
+
+### Step 1 — Analyse a request
+
+Select **Analyse a Request**, keep **Local Analysis** enabled and paste the following example.
+
+```text
+Build a modern website quickly.
+```
+
+The expected analysis includes:
+
+- 1 confirmed decision.
+- 2 unclear decisions.
+- 6 missing decisions.
+- 11% brief completeness.
+
+The completeness score represents confirmed project decisions. It is independent of task progress and AI accuracy.
+
+### Step 2 — Review dependencies
+
+Open Dependencies and inspect how unresolved decisions affect potential deliverables.
+
+### Step 3 — Generate clarification questions
+
+Open Client Questions, review the generated questions and copy the client-ready message.
+
+### Step 4 — Validate a client reply
+
+Open Client Replies and paste:
+
+```text
+I will provide all content and photos.
+The budget is ₹30,000.
+```
+
+Inspect the quoted evidence and approve or reject each proposed update.
+
+### Step 5 — Freeze the approved scope
+
+Open Scope Changes and approve Version 1.
+
+Resolve blocking contradictions and acknowledge outstanding decisions when required.
+
+### Step 6 — Compare a new change request
+
+Paste:
+
+```text
+Add a chatbot now and a mobile app later.
+```
+
+The chatbot should appear as a proposed addition, while the mobile application remains future scope.
+
+### Step 7 — Approve and export
+
+Review the changes, apply accepted items to the working revision and approve Version 2.
+
+Compare both versions and export the project brief or scope change report.
+
+### Step 8 — Recover your project
+
+Choose **Save locally**, refresh the browser and restore the saved draft.
+
+Clear the saved project when using a shared device.
+
+---
+
+## 6. Technical Architecture
+
+HaroFree follows a local-first hybrid architecture with optional server-side AI processing.
+
+```mermaid
+flowchart TD
+    A[Client Request] --> B[React Application]
+    B --> C[Input Validation]
+    C --> D[Local Analysis Engine]
+    C --> E[Optional AI Consent]
+    E --> F[Privacy Masking]
+    F --> G[Express Backend]
+    G --> H[Google Gemini API]
+    H --> I[Evidence Verification]
+    D --> J[Project State]
+    I --> J
+    J --> K[Requirements and Dependencies]
+    J --> L[Client Response Validation]
+    J --> M[Scope Change Comparison]
+    J --> N[Project Brief and Checklist]
+    N --> O[PDF Markdown and Text Export]
+    J --> P[Optional IndexedDB Recovery]
+```
+
+### Frontend
+
+React and TypeScript provide the interactive application interface.
+
+The shared project store manages requirements, questions, deliverables, replies, approved versions and working revisions.
+
+### Backend
+
+The Express backend manages Gemini API communication, payload validation, rate limiting, caching, timeouts and response verification.
+
+### Local Analysis Engine
+
+The deterministic engine handles requirement extraction, intent classification, negation, monetary interpretation, contradictions and missing decisions.
+
+### AI Verification Engine
+
+Gemini extracts structured findings from approved client messages.
+
+The verification layer checks returned evidence against the analysed source text before merging verified findings with local analysis.
+
+Matching source evidence confirms that the quoted words exist. Human review remains responsible for interpreting their meaning.
+
+### Local Persistence
+
+Optional IndexedDB storage allows users to save and restore drafts on the same browser and device.
+
+No central project database or mandatory user account is required.
 
 ---
 
@@ -242,157 +387,32 @@ Local analysis is available by default. External AI processing requires explicit
 | Programming Language | TypeScript |
 | Styling | Tailwind CSS v4 |
 | Routing | React Router |
-| Backend | Node.js and Express.js |
+| Backend | Node.js and Express |
 | AI Model | Gemini 3.5 Flash Lite |
 | AI SDK | @google/genai |
 | Validation | Zod |
-| Local Analysis | TypeScript rule-based engine |
+| Build Tools | Vite and esbuild |
 | PDF Generation | pdfmake |
+| Local Storage | IndexedDB |
 | Icons | Lucide React |
 | Typography | Inter and JetBrains Mono |
-| Build Tools | Vite and esbuild |
-| Testing | Node.js Test Runner and tsx |
-| UI Design | Google Stitch |
-| Development | Google AI Studio |
+| Automated Testing | Node.js Test Runner and tsx |
+| Browser Testing | Playwright and Chromium |
 | Deployment | Google Cloud Run |
-| Version Control | GitHub |
+| Development Environment | Google AI Studio |
+| Version Control | Git and GitHub |
 
 ---
 
-## 8. System Architecture
-
-```mermaid
-flowchart TD
-    A[Client Project Request] --> B[Privacy Review and Masking]
-    B --> C{Analysis Mode}
-
-    C -->|Local| D[Rule-Based Analysis]
-    C -->|Gemini| E[User Approval]
-
-    E --> F[Express API]
-    F --> G[Gemini AI]
-    G --> H[Evidence Verification]
-    D --> I[Requirement Classification]
-    H --> I
-
-    F -->|Service Unavailable| D
-
-    I --> J[Requirement Review Dashboard]
-    J --> K[Editable Project Brief]
-    J --> L[Deliverables Checklist]
-    J --> M[Client Questions]
-
-    K --> N[Document Export]
-    L --> N
-    M --> N
-```
-
-### Frontend architecture
-
-React and TypeScript provide a component-based interface.
-
-A centralised project state manages the original message, findings, user overrides, checklist, questions and document exports.
-
-### Backend architecture
-
-Express handles AI requests, input validation, rate limiting, temporary caching and Gemini communication.
-
-The backend and frontend are served through the same application origin.
-
-### AI verification architecture
-
-Gemini generates structured findings from approved client request text.
-
-The verification engine checks evidence quotations against the analysed message and evaluates conflicts, exclusions, negations, conditional requirements and future possibilities.
-
----
-
-## 9. Evidence Verification
-
-One of the main technical challenges is preventing unsupported AI-generated requirements from entering the project brief.
-
-HaroFree validates extracted source quotations using exact character offsets.
-
-```typescript
-originalText.slice(start, end) === quote
-```
-
-An unsupported quotation is rejected or downgraded during verification.
-
-Additional safeguards address:
-
-- Negated requirements
-- Future enhancements
-- Conditional budgets
-- Subjective design preferences
-- Vague deadlines
-- Responsibility ownership
-- Contradictory requirements
-- Invalid AI response structures
-
-Exact quotation checks establish that wording exists in the source. Human review remains necessary to confirm that its meaning has been interpreted correctly.
-
----
-
-## 10. API Documentation
-
-### Health Check
-
-```http
-GET /api/v1/health
-```
-
-Returns service health and AI configuration information.
-
-Example response:
-
-```json
-{
-  "ok": true,
-  "mode": "hybrid",
-  "geminiConfigured": true,
-  "model": "gemini-3.5-flash-lite"
-}
-```
-
-### Analyse Project Request
-
-```http
-POST /api/v1/analyze
-```
-
-Example request:
-
-```json
-{
-  "text": "Build a modern bakery website with a contact form.",
-  "language": "en"
-}
-```
-
-The endpoint validates approved input, performs Gemini analysis, verifies supporting evidence and returns structured findings.
-
-### Error handling
-
-| Status Code | Description |
-|---|---|
-| 400 | Invalid request |
-| 429 | Rate limit or quota exceeded |
-| 502 | Upstream processing failure |
-| 503 | AI service unavailable or unconfigured |
-| 504 | Analysis timeout |
-
-Local analysis remains available when remote AI processing fails.
-
----
-
-## 11. Installation and Local Setup
+## 8. Installation and Local Setup
 
 ### Prerequisites
 
-- Node.js 22.24.0 or a compatible version
-- npm
 - Git
+- Node.js 22.24.0
+- npm 11.21.3
+
+The clean installation and production build were verified using the above Node.js and npm versions.
 
 ### Clone the repository
 
@@ -404,10 +424,10 @@ cd HaroFree
 ### Install dependencies
 
 ```bash
-npm install
+npm ci
 ```
 
-### Run the development server
+### Start the development server
 
 ```bash
 npm run dev
@@ -417,158 +437,72 @@ Open:
 
 http://localhost:3000
 
-The local analysis workflow does not require a Gemini API key.
+The complete local analysis workflow works without an API key, database or login.
 
-### Optional Gemini configuration
+If port 3000 is occupied, stop the existing process or configure another available PORT.
 
-Create a local `.env` file in the project root.
+---
+
+## 9. Optional Gemini AI Configuration
+
+Create a private `.env` file in the project root.
 
 ```env
 GEMINI_API_KEY=your_gemini_api_key_here
 ```
 
-Leave `VITE_API_BASE_URL` unset when using the built-in Express backend.
-
-Never commit real credentials to GitHub.
-
-### Production build
+Restart the development server.
 
 ```bash
-npm run build
+npm run dev
 ```
 
-The production build generates the frontend distribution and bundles the TypeScript backend into server.js.
+Check the backend health endpoint.
 
-### Start production server
+http://localhost:3000/api/v1/health
 
-Linux or macOS:
+Leave `VITE_API_BASE_URL` unset when using the built-in same-origin backend.
 
-```bash
-NODE_ENV=production PORT=3000 npm start
-```
+### Important Security Guidelines
 
-Windows PowerShell:
+- Never commit your actual API key.
+- Keep Gemini credentials on the server.
+- Never expose credentials through VITE-prefixed variables.
+- Review masked outgoing text before approving AI analysis.
+- Use synthetic or authorised client data for testing.
 
-```powershell
-$env:NODE_ENV = "production"
-$env:PORT = "3000"
-npm start
-```
+If Gemini quota is exhausted or the service becomes unavailable, users can continue using Local Analysis.
 
 ---
 
-## 12. Testing and Reliability
+## 10. API Endpoints
 
-The Round 2 development verification reported 30 passing automated test cases.
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/health` | Backend health and configuration status |
+| POST | `/api/v1/analyze` | Analyse client requirements |
+| POST | `/api/v1/analyze-reply` | Validate client responses |
+| POST | `/api/v1/compare-scope` | Compare changes against approved scope |
 
-| Test Suite | Test Cases |
-|---|---:|
-| Local requirement analysis | 16 |
-| Export document model | 4 |
-| Hybrid AI verification | 10 |
-| Total | 30 |
+### Backend Safeguards
 
-### Run automated tests
+- Zod request and response validation.
+- Maximum input length of 8,000 characters.
+- Request body size limits.
+- Per-IP rate limiting.
+- Short-lived response caching.
+- In-flight request deduplication.
+- 35-second request timeout.
+- Prompt injection filtering.
+- Exact source evidence verification.
+- Safe error responses.
+- Local fallback availability.
 
-```bash
-npx tsx --test src/lib/analyzer.test.ts src/lib/exportModel.test.ts server/hybridAnalyzer.test.ts
-```
-
-### TypeScript validation
-
-```bash
-npm run lint
-```
-
-### Production build verification
-
-```bash
-npm run build
-```
-
-### Testing coverage
-
-- Ambiguous requirements
-- Missing project decisions
-- Conflicting page counts
-- Payment contradictions
-- Future feature handling
-- Budget constraints
-- Client responsibilities
-- Unsupported AI quotations
-- Invalid structured responses
-- API quota exhaustion
-- Network failures
-- Sensitive information masking
-- Local fallback behaviour
-- Rate limiting and caching
-- Document export consistency
-
-### Live deployment verification
-
-A synthetic flower shop request was tested against the deployed Gemini analysis workflow.
-
-| Result | Observed |
-|---|---|
-| Confirmed decisions | 3 |
-| Unclear decisions | 2 |
-| Missing decisions | 3 |
-| Brief completeness | 38% |
-| Online payment exclusion | Recognised |
-
-These results demonstrate an individual functional test. Broader independent user testing remains an area for further evaluation.
-
-### Reliability improvements during development
-
-- Corrected production TypeScript module resolution.
-- Implemented backend bundling with esbuild.
-- Fixed development WebSocket configuration.
-- Improved multiline requirement extraction.
-- Improved conflicting requirement detection.
-- Added graceful handling of unavailable AI services.
+[View Backend Implementation](server.ts)
 
 ---
 
-## 13. Privacy, Security and Responsible AI
-
-HaroFree follows a human-in-the-loop approach.
-
-### Privacy measures
-
-- Browser-based local analysis by default
-- Explicit approval before external AI processing
-- Sensitive information masking
-- Outgoing text preview
-- No mandatory user registration
-- No permanent project database
-- User-controlled workspace clearing
-
-### Backend safeguards
-
-- Server-side API key management
-- Zod schema validation
-- Input size restrictions
-- Rate limiting
-- Request timeout handling
-- Temporary in-memory response caching
-- Structured error handling
-- Prompt injection safeguards
-
-The backend temporarily caches analysis results for up to two minutes of validity per entry. Approved request text is processed through Google's Gemini API when AI mode is selected.
-
-Users should review masking results and remove confidential information before approving external processing.
-
-### Responsible AI principles
-
-- Preserve original client wording.
-- Make uncertainty visible.
-- Avoid unsupported project commitments.
-- Maintain user control over generated content.
-- Clearly distinguish local and AI-assisted analysis.
-
----
-
-## 14. Project Structure
+## 11. Project Structure
 
 ```text
 HaroFree/
@@ -576,163 +510,366 @@ HaroFree/
 ├── server/
 │   ├── geminiClient.ts
 │   ├── hybridAnalyzer.ts
-│   ├── hybridAnalyzer.test.ts
+│   ├── hybridReplyAnalyzer.ts
+│   ├── hybridScopeAnalyzer.ts
 │   └── rateLimiter.ts
 ├── src/
 │   ├── components/
 │   ├── lib/
+│   │   ├── analyzer.ts
+│   │   ├── semantics.ts
+│   │   ├── dependencyEngine.ts
+│   │   ├── replyAnalyzer.ts
+│   │   ├── scopeComparison.ts
+│   │   ├── localPersistence.ts
+│   │   ├── exportModel.ts
+│   │   ├── pdfExporter.ts
+│   │   └── apiClient.ts
 │   ├── pages/
 │   ├── state/
 │   ├── types/
 │   ├── App.tsx
-│   ├── main.tsx
-│   └── index.css
+│   └── main.tsx
 ├── server.ts
-├── server.js
 ├── package.json
-├── vite.config.ts
+├── package-lock.json
 ├── tsconfig.json
-├── .env.example
+├── vite.config.ts
 └── README.md
 ```
 
 ---
 
-## 15. Progress Against the Round 1 Plan
+## 12. Testing and Verification
 
-| Planned Capability | Round 2 Status |
+### Final Automated Test Results
+
+| Verification | Result |
 |---|---|
-| Project request input | Implemented |
-| Original message preservation | Implemented |
-| Requirement extraction | Implemented |
-| Confirmed, unclear and missing classification | Implemented |
-| Evidence highlighting | Implemented |
-| Ambiguity detection | Implemented |
-| Editable project brief | Implemented |
-| Deliverables checklist | Implemented |
-| Prioritised client questions | Implemented |
-| Copy and export | Implemented |
-| AI-assisted extraction | Implemented |
-| Local fallback | Implemented |
-| Responsive interface | Implemented |
-| Public deployment | Implemented |
+| Automated tests | 152/152 Passed |
+| Failed tests | 0 |
+| TypeScript validation | Passed |
+| Fresh npm installation | Passed |
+| Production build | Passed |
+| Backend health check | Passed |
+| Gemini API integration | Passed |
+| Browser walkthrough | Passed |
+| PDF download | Passed |
+| Local draft recovery | Passed |
+| Responsive layout checks | Passed |
+| Light and dark theme checks | Passed |
 
-The backend was implemented using Node.js and Express to support a unified TypeScript application and simplify deployment.
+The automated test count represents passing test cases and does not establish a percentage of AI extraction accuracy.
+
+### Testing Coverage
+
+- Requirement extraction.
+- Contradiction detection.
+- Missing decision identification.
+- Negation and exclusion handling.
+- Conditional budget interpretation.
+- Future scope classification.
+- Responsibility assignment.
+- Dependency mapping.
+- Client response validation.
+- Approved baseline immutability.
+- Scope change comparison.
+- Duplicate payment detection.
+- Evidence verification.
+- Invalid inputs.
+- Empty inputs.
+- Maximum-length inputs.
+- Unicode and emoji handling.
+- Malformed API responses.
+- API quota exhaustion.
+- Network failure handling.
+- Missing API key recovery.
+- PDF and text export.
+- Corrupted draft recovery.
+
+### Tested Project Categories
+
+- Bakery websites.
+- Clothing e-commerce stores.
+- Restaurant booking platforms.
+- Mobile applications.
+- Portfolio websites.
+- Graphic design projects.
+- Extremely vague requests.
+- Contradictory requests.
+
+### Responsive Testing
+
+Browser checks covered the following viewport sizes during development.
+
+| Device Category | Resolution |
+|---|---|
+| Small mobile | 320 × 720 |
+| Mobile | 375 × 812 |
+| Mobile | 390 × 844 |
+| Tablet | 768 × 1024 |
+| Tablet landscape | 1024 × 768 |
+| Desktop | 1440 × 900 |
+
+A fresh public browser session also reached all three Round 3 workflows and downloaded a PDF.
+
+Five screens were checked at 390px width during final release verification.
+
+All three Gemini analysis POST endpoints returned HTTP 200 during release checks using synthetic inputs.
+
+### Run Automated Tests
+
+```bash
+npm test
+```
+
+### Run TypeScript Validation
+
+```bash
+npm run lint
+```
+
+### Create Production Build
+
+```bash
+npm run build
+```
+
+If the tsx launcher cannot open an IPC pipe in a restricted Linux environment, use:
+
+```bash
+node --import tsx --test src/lib/*.test.ts server/*.test.ts
+```
+
+### Selected Regression Test Files
+
+- [Semantic Accuracy Tests](src/lib/phase4a.test.ts)
+- [Reliability and Export Tests](src/lib/phase4b.test.ts)
+- [Ownership Accuracy Tests](src/lib/phase5.test.ts)
+- [Problem Statement Regression Tests](src/lib/phase5b.test.ts)
+
+**Final verification date:** 29 December 2026.
+
+[Tested Source Revision](https://github.com/roha437/HaroFree/commit/3116490bb6fcdc7ab59d74925c1986425dac0cd1)
 
 ---
 
-## 16. Three Proposed Round 3 Improvements
+## 13. Production Deployment
 
-### 1. Decision Dependency Mapping
+The application is deployed using Google Cloud Run through Google AI Studio.
 
-Identify which unresolved decisions affect other project requirements.
+### Build
 
-For example, an unresolved payment integration decision could affect checkout development, testing and delivery estimates.
+```bash
+npm run build
+```
 
-**Expected impact:** Help teams prioritise decisions that block multiple deliverables.
+### Start Production Server on Linux or macOS
 
-### 2. Client Response Validation
+```bash
+NODE_ENV=production npm start
+```
 
-Allow users to paste client replies and compare them with outstanding clarification questions.
+### Start Production Server on Windows PowerShell
 
-The system would identify answered, partially answered and unresolved questions. Users would approve proposed brief updates.
+```powershell
+$env:NODE_ENV = "production"
+npm start
+```
 
-**Expected impact:** Reduce repetitive manual requirement updates.
+The production build generates the frontend `dist/` directory and bundled backend `server.js`.
 
-### 3. Approved Scope Change Comparison
+Express serves the frontend and API together using the configured PORT environment variable, defaulting to port 3000.
 
-Compare an approved project brief with subsequent client requests.
+### Public Deployment
 
-Identify added, modified and removed requirements while preserving the original approved scope.
+- [Primary Website](https://harofree.ai.studio/)
+- [Backup Website](https://harofree-129334971845.asia-east1.run.app/)
+- [Backend Health](https://harofree.ai.studio/api/v1/health)
 
-**Expected impact:** Improve scope change visibility and reduce misunderstandings during project delivery.
+---
 
-These three improvements are proposed for Round 3 and are not presented as completed Round 2 features.
+## 14. Improvements After Round 2
+
+| Area | Round 2 | Round 3 |
+|---|---|---|
+| Requirement analysis | Local and Gemini analysis | Improved semantic interpretation |
+| Dependency mapping | Not available | Implemented |
+| Client reply validation | Not available | Implemented |
+| Approved scope comparison | Not available | Implemented |
+| Version history | Not available | Implemented |
+| Draft recovery | Session-based | Optional IndexedDB recovery |
+| Ownership detection | Basic classification | Explicit evidence-based ownership |
+| Budget interpretation | Basic extraction | Conditional and role-aware extraction |
+| Future scope | Basic classification | Improved temporal intent detection |
+| Exports | Project brief exports | Brief and scope change reports |
+| Failure recovery | Basic fallback | Improved quota, network and timeout handling |
+| Automated tests | 30 | 152 |
+| Installation | Standard dependency installation | Clean npm ci verification |
+
+---
+
+## 15. Real-World Reliability Examples
+
+| Client Statement | Expected Behaviour |
+|---|---|
+| Do not add an admin dashboard. | Excluded from active scope |
+| Add a chatbot now. | Proposed active addition |
+| Add a mobile application later. | Future scope |
+| Add online payments but do not allow online payments. | Contradiction requiring clarification |
+| Integrate Razorpay online payments now. | Single provider-specific payment requirement |
+| Increase the budget to ₹40,000 and add a chatbot only if it costs less than ₹5,000. | Budget remains ₹40,000 and chatbot remains conditional |
+| I will provide product images. | Client responsibility |
+| Product gallery required. | Unassigned ownership until confirmed |
+| Remove the product gallery. | Proposed removal when present in the baseline |
+| Make the website professional and very fast. | Subjective requirements requiring clarification |
+
+---
+
+## 16. Privacy and Data Handling
+
+HaroFree follows a local-first approach.
+
+- Local analysis runs inside the browser.
+- No mandatory account is required.
+- Project recovery is optional.
+- Saved drafts remain in the current browser through IndexedDB.
+- Gemini analysis requires explicit approval.
+- Sensitive information masking is available before transmission.
+- API credentials remain server-side.
+- Raw change request text is excluded from exports by default.
+- Users can clear locally saved projects.
+
+When Gemini mode is selected, approved text and relevant project context are transmitted to the backend and Google.
+
+The server uses short-lived in-memory caching for up to two minutes per instance. Cached results may contain quoted source text.
+
+Automated masking can miss sensitive information. Users should review outgoing content and avoid submitting confidential information without permission.
 
 ---
 
 ## 17. Known Limitations
 
-- Local analysis currently focuses primarily on English-language requests.
-- Complex or unusual wording may require manual correction.
-- Gemini availability depends on external service availability and API quotas.
-- Project drafts are held in browser memory and may be lost after refreshing.
-- Sensitive information masking may not identify every confidential detail.
-- Formal accessibility certification and large-scale user testing remain pending.
+- Local analysis primarily supports English-language requirements.
+- Unusual sentence structures may require manual correction.
+- Gemini availability depends on API quota and service availability.
+- Hybrid analysis can occasionally produce overlapping proposals.
+- Evidence verification confirms matching text but cannot guarantee correct interpretation.
+- Local recovery is limited to the current browser and device.
+- Approved scope snapshots do not constitute legally binding digital signatures.
+- Automated pricing and development timeline estimation are outside the current scope.
+- Server rate limits and caches are maintained per running instance.
+- Formal accessibility certification and full physical-device testing have not been completed.
+
+Human approval remains an essential part of the workflow.
 
 ---
 
-## 18. Future Scope
+## 18. Product Roadmap
 
-- Multilingual requirement analysis
-- Client approval workflows
-- Project brief version history
-- Industry-specific requirement templates
-- Optional collaborative workspaces
-- Advanced scope change tracking
-- Optional project management integrations
+### Short-Term Improvements
+
+- Expand semantic regression coverage.
+- Improve handling of complex client conversations.
+- Consolidate overlapping AI proposals.
+- Improve mixed currency and deadline interpretation.
+- Expand accessibility testing.
+- Conduct physical mobile device testing.
+
+### Medium-Term Development
+
+- Conduct usability studies with freelancers and agencies.
+- Measure requirement correction rates.
+- Introduce multilingual requirement analysis.
+- Improve support for industry-specific project briefs.
+- Explore optional collaboration features with explicit permissions.
+
+### Long-Term Vision
+
+- Client and freelancer shared review workspaces.
+- Project management platform integrations.
+- Permission-controlled cloud synchronisation.
+- Advanced requirement analytics.
+- Configurable business workflows.
+- Extended approval and audit history.
+
+Future development will preserve the local-first workflow, evidence traceability and human-controlled decision process.
 
 ---
 
-## 19. Team and Contributions
+## 19. Expected Impact
 
-### Team Lighting star
+HaroFree is designed to help users:
 
-| Team Member | Role | Contribution |
-|---|---|---|
-| P Roshan Teja | Researcher and Developer | Joint research and application development |
-| K Mokshitha | Researcher and Developer | Joint research and application development |
+- Reduce misunderstandings before development.
+- Identify incomplete project requirements earlier.
+- Prevent unapproved scope expansion.
+- Improve client communication.
+- Maintain a clear record of approved decisions.
+- Reduce avoidable revisions.
+- Create professional project documentation.
+- Improve transparency between clients and development teams.
 
-Both team members share research and development responsibilities equally.
+These are intended product benefits. Formal impact measurements will require future user studies.
 
 ---
 
-## 20. AI Assistance and Third-Party Disclosure
+## 20. Team Members
 
-The following tools and technologies assisted the development process.
+**Team Name — Lighting star**
+
+| Team Member | Contribution |
+|---|---|
+| P Roshan Teja | Research and Application Development |
+| K Mokshitha | Research and Application Development |
+
+Both team members contributed equally to project research and application development.
+
+---
+
+## 21. AI Usage and Disclosure
+
+HaroFree was developed with AI-assisted development tools.
 
 | Tool | Purpose |
 |---|---|
-| ChatGPT | Planning, technical guidance, prompts, documentation and functional checks |
-| Google Stitch | UI design, design system and responsive screen references |
-| Google AI Studio | AI-assisted frontend and backend implementation, testing and debugging |
-| Google Gemini | Runtime requirement extraction and semantic analysis |
-| Google Cloud Run | Application hosting |
-| GitHub | Source code management and version control |
+| Google Stitch | UI design references and interface planning |
+| Google AI Studio | Application development and deployment |
+| Gemini | Implementation, debugging, testing and runtime analysis |
+| ChatGPT and Codex | Planning, prompt engineering, review, verification and documentation |
+| NotebookLM | Research organisation and problem understanding |
 
-The application uses an AI Studio starter template and open-source libraries listed in package.json.
+AI assistance was used across frontend development, backend integration, requirement analysis, automated testing, debugging and deployment configuration.
 
-AI-assisted generated components include frontend implementation, backend implementation, analysis logic, test cases and deployment configuration.
+The project uses Google AI Studio starter code and third-party open-source dependencies.
 
-The interface was developed using the supplied Stitch design references. The missing mobile analysis workspace was adapted from the available design layouts.
+No custom AI model was trained.
 
-No custom machine learning model was trained for this release.
+Runtime analysis uses user-provided messages and built-in example requests.
 
----
-
-## 21. Expected Impact
-
-HaroFree aims to help freelancers and small teams:
-
-- Identify missing requirements earlier.
-- Reduce avoidable revisions.
-- Improve client communication.
-- Prevent accidental scope commitments.
-- Prepare structured project documentation.
-- Make project expectations easier to review.
-
-These outcomes are expected benefits and require further real-world validation.
+Third-party dependencies retain their respective licences.
 
 ---
 
-## Project Links
+## 22. Project Links
 
-- [Live Application](https://harofree-129334971845.asia-east1.run.app/)
+- [Live Application](https://harofree.ai.studio/)
 - [GitHub Repository](https://github.com/roha437/HaroFree)
-- [Analysis Workspace](https://harofree-129334971845.asia-east1.run.app/#/workspace)
+- [Try Analysis Workspace](https://harofree.ai.studio/#/workspace)
+- [Backup Deployment](https://harofree-129334971845.asia-east1.run.app/)
 
 ---
 
-**HaroFree — Clarity before creation.**
+<div align="center">
 
-Developed by Team Lighting star for CodeWarriors India 2026.
+## HaroFree
+
+### Clarity before creation.
+
+**Turning vague client requests into clear, evidence-backed project decisions.**
+
+Developed by Team Lighting star
+
+CodeWarriors India 2026 • We Code Coders • Final Round
+
+</div>
