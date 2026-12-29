@@ -39,7 +39,11 @@ function isWebLikeDomain(domain: ProjectDomain): boolean {
 }
 
 function isPaymentFinding(f: Finding): boolean {
-  return f.id.includes('feat-payments') || PAYMENT_RE.test(`${f.title} ${f.value}`);
+  return (
+    f.id.includes('feat-payments') ||
+    f.id === 'missing-payment-decision' ||
+    PAYMENT_RE.test(`${f.title} ${f.value}`)
+  );
 }
 
 function isHostingFinding(f: Finding): boolean {
@@ -51,6 +55,7 @@ function isPageFinding(f: Finding): boolean {
     f.kind === 'page_count' ||
     f.kind === 'page_list' ||
     f.id === 'missing-page-names' ||
+    f.id === 'missing-page-structure' ||
     f.conflictGroup === 'page-count-mismatch'
   );
 }
@@ -68,6 +73,7 @@ function isAcceptanceFinding(f: Finding): boolean {
 }
 
 function isContentAssetFinding(f: Finding): boolean {
+  if (f.id === 'missing-content-responsibility') return true;
   if (f.kind === 'responsibility' && f.owner === 'Client') return true;
   return CONTENT_RE.test(`${f.title} ${f.value}`);
 }
@@ -1069,6 +1075,78 @@ export function buildDependencyGraph(input: BuildDependencyGraphInput): Dependen
     } else if (isTimelineFinding(f) || isBudgetFinding(f)) {
       // Contextual commercial or scheduling constraint — never falsely blocks confirmed build tasks!
       isContextualOnly = true;
+    } else if (f.id === 'missing-functionality' && (webLike || domain === 'mobile')) {
+      const pot = registerPotentialWork({
+        id: 'pot-core-functionality',
+        title: 'Core features & interactive functionality',
+        reason: 'Required user flows and interactive features are not yet specified.',
+        category: 'feature',
+        sourceFindingIds: [f.id],
+        evidenceQuotes: quotes,
+        statusLabel: 'Awaiting feature scope',
+      });
+      potentialWorkIds.push(pot.id);
+      addEdge({
+        sourceId: f.id,
+        sourceTitle: f.title,
+        sourceFindingIds: [f.id],
+        targetId: pot.id,
+        targetTitle: pot.title,
+        targetKind: 'potential_work',
+        ruleKey: 'missing-functionality',
+        reason: 'Interactive features cannot be estimated or built until required functionality is confirmed.',
+        resolutionState: 'unresolved',
+        impactLevel: 'high',
+        evidenceQuotes: quotes,
+      });
+    } else if (f.id === 'missing-catalog-scope' && domain === 'ecommerce') {
+      const pot = registerPotentialWork({
+        id: 'pot-catalog-scope',
+        title: 'Product catalogue & browsing setup',
+        reason: 'Catalogue size, categories, and product listing structure are not yet confirmed.',
+        category: 'scope',
+        sourceFindingIds: [f.id],
+        evidenceQuotes: quotes,
+        statusLabel: 'Awaiting catalogue scope',
+      });
+      potentialWorkIds.push(pot.id);
+      addEdge({
+        sourceId: f.id,
+        sourceTitle: f.title,
+        sourceFindingIds: [f.id],
+        targetId: pot.id,
+        targetTitle: pot.title,
+        targetKind: 'potential_work',
+        ruleKey: 'catalog-scope',
+        reason: 'Store browsing structure and data setup depend on confirmed catalogue scope.',
+        resolutionState: 'unresolved',
+        impactLevel: 'high',
+        evidenceQuotes: quotes,
+      });
+    } else if (f.id === 'missing-release-expectations' && domain === 'mobile') {
+      const pot = registerPotentialWork({
+        id: 'pot-mobile-release',
+        title: 'App store submission & release setup',
+        reason: 'Target release channel (Play Store, App Store, beta, or direct install) is not yet confirmed.',
+        category: 'deployment',
+        sourceFindingIds: [f.id],
+        evidenceQuotes: quotes,
+        statusLabel: 'Awaiting release plan',
+      });
+      potentialWorkIds.push(pot.id);
+      addEdge({
+        sourceId: f.id,
+        sourceTitle: f.title,
+        sourceFindingIds: [f.id],
+        targetId: pot.id,
+        targetTitle: pot.title,
+        targetKind: 'potential_work',
+        ruleKey: 'mobile-release',
+        reason: 'Packaging, signing, and store submission steps depend on the chosen release target.',
+        resolutionState: 'unresolved',
+        impactLevel: 'medium',
+        evidenceQuotes: quotes,
+      });
     } else if (f.id === 'missing-deliverable-scope') {
       const pot = registerPotentialWork({
         id: 'pot-primary-deliverable',
@@ -1133,7 +1211,29 @@ export function buildDependencyGraph(input: BuildDependencyGraphInput): Dependen
   /*  3. Guard against domain leakage in logo/graphic projects & check cycles  */
   /* ------------------------------------------------------------------------ */
   const filteredEdges = Array.from(edgeMap.values()).filter((edge) => {
-    if (!webLike && (edge.ruleKey === 'hosting-responsibility' || edge.ruleKey === 'hosting-deployment-pot' || edge.ruleKey === 'page-count-conflict' || edge.ruleKey === 'page-count-structure' || edge.ruleKey === 'payment-conflict' || edge.ruleKey === 'payment-scope-conflict')) {
+    if (
+      !webLike &&
+      (edge.ruleKey === 'hosting-responsibility' ||
+        edge.ruleKey === 'hosting-deployment-pot' ||
+        edge.ruleKey === 'page-count-conflict' ||
+        edge.ruleKey === 'page-count-structure' ||
+        edge.ruleKey === 'page-definition' ||
+        edge.ruleKey === 'page-definition-pot' ||
+        edge.ruleKey === 'payment-conflict' ||
+        edge.ruleKey === 'payment-scope-conflict' ||
+        edge.ruleKey === 'payment-clarification' ||
+        edge.ruleKey === 'payment-clarification-pot' ||
+        edge.ruleKey === 'catalog-scope')
+    ) {
+      return false;
+    }
+    if (domain !== 'ecommerce' && edge.ruleKey === 'catalog-scope') {
+      return false;
+    }
+    if (
+      domain !== 'mobile' &&
+      (edge.ruleKey === 'mobile-platforms' || edge.ruleKey === 'mobile-platforms-pot' || edge.ruleKey === 'mobile-release')
+    ) {
       return false;
     }
     return true;

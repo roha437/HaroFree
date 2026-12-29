@@ -297,10 +297,17 @@ export function QuestionsPage() {
                 className="w-full p-3.5 rounded-xl border border-[#DCE8D0] dark:border-[#2C4D2A] bg-[#F3FBE6]/65 dark:bg-[#0C170C] text-xs sm:text-sm leading-relaxed text-[#1B3B1A] dark:text-[#F3FBE6]"
               />
 
-              {state.messagePreviewEdited && (
+              {state.messagePreviewEdited ? (
                 <p className="mt-2 text-[11px] text-[#556E52] dark:text-[#C7E9A5]">
                   Custom message edits are preserved when toggling questions. Click “Reset preview” to regenerate from selected questions.
                 </p>
+              ) : (
+                selectedQuestions.length > 0 &&
+                selectedQuestions.length < orderedQuestions.length && (
+                  <p className="mt-2 text-[11px] text-[#556E52] dark:text-[#C7E9A5]">
+                    Includes the top {selectedQuestions.length} highest-impact questions by default. Toggle additional questions to add them.
+                  </p>
+                )
               )}
 
               <button

@@ -725,29 +725,63 @@ function isQuestionClause(clause) {
   }
   return true;
 }
+function isClauseDeliverableNegated(clause, keywordRegex) {
+  const m = clause.match(keywordRegex);
+  if (!m || m.index === void 0) return false;
+  const escaped = m[0].trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+  return new RegExp(
+    `\\b(?:no|not|without|skip|exclude|excluding|don['\u2019]?t\\s+need|do\\s+not\\s+need|don['\u2019]?t\\s+want|do\\s+not\\s+want|no\\s+need\\s+for)\\s+(?:a\\s+|an\\s+|the\\s+|any\\s+)?${escaped}\\b`,
+    "i"
+  ).test(clause) || new RegExp(`\\b${escaped}\\s+(?:is|are)?\\s*(?:not\\s+(?:required|needed|included|in\\s+scope)|excluded)\\b`, "i").test(clause);
+}
 function detectDomain(text) {
-  const low = text.toLowerCase();
-  if (/\b(online\s+store|e-?commerce|shop\s+with|product\s+categor|shopping\s+cart|checkout|razorpay|shopify|woocommerce)\b/i.test(low)) {
+  const rawClauses = splitClauses(text);
+  const subParts = [];
+  for (const c of rawClauses) {
+    const subs = splitSemanticClauses(c.text);
+    if (subs.length > 0) {
+      for (const s of subs) subParts.push(s.text);
+    } else {
+      subParts.push(c.text);
+    }
+  }
+  const activeClauses = subParts.filter((c) => !isOptionalOrFuture(c));
+  const candidates = activeClauses.length > 0 ? activeClauses : [text];
+  const hasActiveMatch = (re) => candidates.some((c) => re.test(c) && !isClauseDeliverableNegated(c, re));
+  if (hasActiveMatch(
+    /\b(online\s+store|e-?commerce|shop\s+with|product\s+categor|shopping\s+cart|checkout|razorpay|shopify|woocommerce)\b/i
+  )) {
     return "ecommerce";
   }
-  if (/\b(mobile\s+app|ios\s+and\s+android|android\s+and\s+ios|ios\s+app|android\s+app|react\s+native|flutter|booking\s+app)\b/i.test(low)) {
+  if (hasActiveMatch(
+    /\b(mobile\s+app|ios\s+and\s+android|android\s+and\s+ios|ios\s+app|android\s+app|react\s+native|flutter|booking\s+app)\b/i
+  )) {
     return "mobile";
   }
-  if (/\b(logo)\b/i.test(low) && !/\b(website|web\s+app|site|store|app|business\s+card|instagram|brand\s+refresh|brochure)\b/i.test(low)) {
+  const hasLogo = hasActiveMatch(/\b(logo)\b/i);
+  const hasWebOrStoreOrApp = hasActiveMatch(
+    /\b(website|web\s+site|site|store|app|business\s+card|letterhead|instagram|brand\s+refresh|brochure|flyer|poster|stationery)\b/i
+  );
+  if (hasLogo && !hasWebOrStoreOrApp) {
     return "logo";
   }
-  if (/\b(brand\s+refresh|business\s+card|instagram\s+templates?|social\s+media\s+templates?|brochure|poster|flyer|graphic\s+design|branding)\b/i.test(low)) {
+  if (hasActiveMatch(
+    /\b(brand\s+refresh|business\s+cards?|letterheads?|stationery|envelopes?|instagram\s+templates?|social\s+media\s+templates?|brochures?|posters?|flyers?|graphic\s+design|branding)\b/i
+  )) {
     return "graphic";
   }
-  if (/\b(dashboard|saas|portal|admin\s+panel|crm|erp|web\s+app|software|platform)\b/i.test(low)) {
+  if (hasActiveMatch(/\b(dashboard|saas|portal|admin\s+panel|crm|erp|web\s+app|software|platform)\b/i)) {
     return "software";
   }
-  if (/\b(website|web\s+site|site|landing\s+page|pages?|bakery\s+website|portfolio)\b/i.test(low)) {
+  if (hasActiveMatch(/\b(website|web\s+site|site|landing\s+page|pages?|bakery\s+website|portfolio)\b/i)) {
     return "web";
   }
-  if (/\b(logo)\b/i.test(low)) {
+  if (hasLogo) {
     return "logo";
   }
+  const low = text.toLowerCase();
+  if (/\b(website|web\s+site|site|landing\s+page|pages?|portfolio)\b/i.test(low)) return "web";
+  if (/\b(logo)\b/i.test(low)) return "logo";
   return "general";
 }
 function collapseWs(raw) {
@@ -813,10 +847,10 @@ function analyseLocal(originalText) {
   const domainDeliverablePatterns = [
     {
       id: "deliv-website",
-      regex: /\b((?:[a-z0-9-]+\s+){0,2}(?:bakery|restaurant|consulting|portfolio|agency|clinic|skincare|business)?\s*(?:website|web\s+site|site|landing\s+page))\b/i,
+      regex: /\b((?:(?:bakery|restaurant|consulting|portfolio|agency|clinic|skincare|business|corporate|company|personal|marketing|brochure)\s+)*(?:website|web\s+site|site|landing\s+page))\b/i,
       category: "Project Context",
       title: "Website deliverable",
-      valueFn: (m) => m.replace(/^(a|an|the|our|my|us|need|build|create|want|make)\s+/i, "").trim(),
+      valueFn: (m) => m.replace(/^(a|an|the|our|my|us|need|build|create|want|make|no|not|without)\s+/i, "").trim(),
       kind: "deliverable",
       owner: "Unassigned"
     },
@@ -861,6 +895,42 @@ function analyseLocal(originalText) {
       regex: /\b(business\s+cards?)\b/i,
       category: "Core Deliverable",
       title: "Business card design",
+      valueFn: (m) => m.trim(),
+      kind: "deliverable",
+      owner: "Unassigned"
+    },
+    {
+      id: "deliv-letterhead",
+      regex: /\b(letterheads?)\b/i,
+      category: "Core Deliverable",
+      title: "Letterhead design",
+      valueFn: (m) => m.trim(),
+      kind: "deliverable",
+      owner: "Unassigned"
+    },
+    {
+      id: "deliv-brochure",
+      regex: /\b(brochures?|flyers?|posters?|banners?)\b/i,
+      category: "Core Deliverable",
+      title: "Print / marketing collateral",
+      valueFn: (m) => m.trim(),
+      kind: "deliverable",
+      owner: "Unassigned"
+    },
+    {
+      id: "deliv-stationery",
+      regex: /\b(stationery|envelopes?)\b/i,
+      category: "Core Deliverable",
+      title: "Stationery design",
+      valueFn: (m) => m.trim(),
+      kind: "deliverable",
+      owner: "Unassigned"
+    },
+    {
+      id: "deliv-brand-guidelines",
+      regex: /\b(brand\s+guidelines?|style\s+guides?)\b/i,
+      category: "Core Deliverable",
+      title: "Brand guidelines",
       valueFn: (m) => m.trim(),
       kind: "deliverable",
       owner: "Unassigned"
@@ -916,49 +986,65 @@ function analyseLocal(originalText) {
         ownerSource: "unassigned"
       });
     }
-  } else {
-    for (const pat of domainDeliverablePatterns) {
-      if (pat.id === "deliv-website") continue;
-      const sp = matchSpan(text, pat.regex);
-      if (sp) {
-        const clause = clauses.find((c) => sp.start >= c.start && sp.start < c.end);
-        const clauseText = clause ? collapseWs(clause.text) : "";
-        const escapedQuote = collapseWs(sp.quote).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
-        const neg = clauseText ? isNegated(clauseText) && new RegExp(`(no|not|without|skip|exclude)\\s+(?:a\\s+|an\\s+|the\\s+)?${escapedQuote}`, "i").test(clauseText) : false;
-        const isClientSupplied = clauseText ? new RegExp(`\\b(?:we|i)(?:'ll|\\s+will)\\s+(?:provide|supply|send|share)\\b.*\\b${escapedQuote}\\b`, "i").test(clauseText) : false;
-        const isFuture = clauseText ? isOptionalOrFuture(clauseText) : false;
-        if (neg || isClientSupplied) continue;
-        if (isFuture) {
-          addFinding({
-            id: `${pat.id}-future`,
-            category: "Optional / Future Scope",
-            title: pat.title,
-            value: `${collapseWs(pat.valueFn(sp.quote))} (optional / future scope)`,
-            status: "unclear",
-            scope: "future",
-            evidence: [clause ? makeSpan(text, clause.start, clause.end) ?? sp : sp],
-            explanation: "Mentioned as a possible future item \u2014 excluded from current confirmed deliverables.",
-            kind: "feature"
-          });
-          continue;
-        }
-        hasPrimaryDeliverable = true;
-        const val = collapseWs(pat.valueFn(sp.quote));
-        addFinding({
-          id: pat.id,
-          category: pat.category,
-          title: pat.title,
-          value: val.charAt(0).toUpperCase() + val.slice(1),
-          status: "confirmed",
-          scope: "included",
-          evidence: [sp],
-          explanation: `Explicitly requested deliverable: "${collapseWs(sp.quote)}".`,
-          kind: pat.kind,
-          owner: pat.owner,
-          ownerSource: pat.owner === "Unassigned" ? "unassigned" : "explicit"
-        });
-      }
+  }
+  for (const pat of domainDeliverablePatterns) {
+    if (domain === "web" && pat.id === "deliv-website") continue;
+    const sp = matchSpan(text, pat.regex);
+    if (!sp) continue;
+    const clause = clauses.find((c) => sp.start >= c.start && sp.start < c.end);
+    const subSpan = clause ? getSubClauseSpan(text, sp.start) : sp;
+    const clauseText = subSpan ? collapseWs(subSpan.quote) : clause ? collapseWs(clause.text) : "";
+    const escapedQuote = collapseWs(sp.quote).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+    const neg = clauseText ? isClauseDeliverableNegated(clauseText, new RegExp(`\\b${escapedQuote}\\b`, "i")) : false;
+    const fullClauseText = clause ? collapseWs(clause.text) : clauseText;
+    const isClientSupplied = fullClauseText ? new RegExp(`\\b(?:we|i|the\\s+client|client|our\\s+team)(?:'ll|\\s+will)\\s+(?:provide|supply|send|share|furnish)\\b.*\\b${escapedQuote}\\b`, "i").test(fullClauseText) : false;
+    const isFuture = clauseText ? isOptionalOrFuture(clauseText) : false;
+    if (isClientSupplied) continue;
+    if (domain === "web" && !isFuture && !neg) continue;
+    if (neg) {
+      addFinding({
+        id: `${pat.id}-excluded`,
+        category: "Explicit Exclusion",
+        title: pat.id === "deliv-website" ? "Website" : pat.title,
+        value: `${pat.id === "deliv-website" ? "Website" : pat.title} excluded`,
+        status: "confirmed",
+        scope: "excluded",
+        evidence: [subSpan ?? (clause ? makeSpan(text, clause.start, clause.end) ?? sp : sp)],
+        explanation: `Client explicitly excluded ${pat.title.toLowerCase()} from current scope.`,
+        kind: "deliverable"
+      });
+      continue;
     }
+    if (isFuture) {
+      addFinding({
+        id: `${pat.id}-future`,
+        category: "Optional / Future Scope",
+        title: pat.title,
+        value: `${collapseWs(pat.valueFn(sp.quote))} (optional / future scope)`,
+        status: "unclear",
+        scope: "future",
+        evidence: [subSpan ?? (clause ? makeSpan(text, clause.start, clause.end) ?? sp : sp)],
+        explanation: "Mentioned as a possible future item \u2014 excluded from current confirmed deliverables.",
+        kind: "feature"
+      });
+      continue;
+    }
+    if (pat.id === "deliv-website") continue;
+    hasPrimaryDeliverable = true;
+    const val = collapseWs(pat.valueFn(sp.quote));
+    addFinding({
+      id: pat.id,
+      category: pat.category,
+      title: pat.title,
+      value: val.charAt(0).toUpperCase() + val.slice(1),
+      status: "confirmed",
+      scope: "included",
+      evidence: [sp],
+      explanation: `Explicitly requested deliverable: "${collapseWs(sp.quote)}".`,
+      kind: pat.kind,
+      owner: pat.owner,
+      ownerSource: pat.owner === "Unassigned" ? "unassigned" : "explicit"
+    });
   }
   if (domain === "web" || domain === "ecommerce") {
     const bizSpan = matchSpan(text, /\b(consulting\s+business|dental\s+clinic|handmade\s+skincare\s+brand|skincare\s+brand|bakery|restaurant|coffee\s+shop|cafe|salon)\b/i);
@@ -1139,12 +1225,24 @@ function analyseLocal(originalText) {
       id: "feat-booking",
       title: "Booking & scheduling",
       category: "Functional Requirement",
-      regex: /\b(?:booking(?:\s+system)?|view\s+slots|appointment\s+booking|reservations?)\b/i,
+      regex: /\b(?:(?:table|appointment|online|room|class|slot)\s+booking(?:\s+(?:system|form))?|booking(?:\s+(?:system|form))?|view\s+slots|reservations?)\b/i,
       groupKey: "booking",
       valuePositive: "Booking / slot viewing",
       valueExcluded: "Booking excluded",
       valueOptional: "Booking (optional / future scope)",
       taskTitle: "Implement booking functionality",
+      owner: "Unassigned"
+    },
+    {
+      id: "feat-push-notifications",
+      title: "Push notifications",
+      category: "Functional Requirement",
+      regex: /\b(?:push\s+notifications?|in-app\s+notifications?)\b/i,
+      groupKey: "push-notifications",
+      valuePositive: "Push notifications",
+      valueExcluded: "Push notifications excluded",
+      valueOptional: "Push notifications (optional / future scope)",
+      taskTitle: "Implement push notifications",
       owner: "Unassigned"
     },
     {
@@ -1430,21 +1528,27 @@ function analyseLocal(originalText) {
     }
   }
   const clientAssetPatterns = [
-    /\b(?:we|i)(?:'ll|\s+will)\s+(?:provide|supply|send(?:\s+over)?|share)\s+([^.!?\n;]+(?:\n[^.!?\n;]+)?)/gi
+    /\b(?:we|i|the\s+client|client|our\s+team|the\s+customer|customer)(?:'ll|\s+will|\s+shall|\s+can)\s+(?:provide|supply|send(?:\s+over)?|share|furnish)\s+([^.!?\n;]+(?:\n[^.!?\n;]+)?)/gi,
+    /\b(?:the\s+client|client|we|i)\s+(?:is|are)\s+responsible\s+for\s+(?:providing|supplying|sending|sharing)\s+([^.!?\n;]+)/gi
   ];
+  const contentNounRe = /\b(photos?|photography|images?|product\s+images?|copy|written\s+copy|content|text|menu|catalog(?:ue)?|pric(?:e\s+list|ing)|product\s+list|product\s+details?|logo|brand\s+assets?|brand\s+guidelines?|guidelines?|assets?|materials?|graphics?|videos?|descriptions?|brochure|documents?)\b/i;
   let clientRespIdx = 0;
+  const seenClientRespSpans = /* @__PURE__ */ new Set();
   for (const re of clientAssetPatterns) {
     let m;
     while ((m = re.exec(text)) !== null) {
       const rawClause = clauses.find((c) => m.index >= c.start && m.index < c.end);
       const endOffset = rawClause ? rawClause.end : m.index + m[0].length;
+      const spanKey = `${m.index}:${endOffset}`;
+      if (seenClientRespSpans.has(spanKey)) continue;
       const sp = makeSpan(text, m.index, endOffset);
       if (!sp) continue;
       const cleaned = collapseWs(sp.quote).replace(/[.!?,;:]+$/, "");
-      if (!/\b(photos?|photography|images?|product\s+images?|copy|written\s+copy|content|text|logo|brand\s+assets?|assets?)\b/i.test(cleaned)) {
+      if (!contentNounRe.test(cleaned)) {
         continue;
       }
-      const itemPart = cleaned.replace(/^(?:we|i)(?:'ll|\s+will)\s+(?:provide|supply|send(?:\s+over)?|share)\s+/i, "");
+      seenClientRespSpans.add(spanKey);
+      const itemPart = cleaned.replace(/^(?:we|i|the\s+client|client|our\s+team|the\s+customer|customer)(?:'ll|\s+will|\s+shall|\s+can)\s+(?:provide|supply|send(?:\s+over)?|share|furnish)\s+/i, "").replace(/^(?:the\s+client|client|we|i)\s+(?:is|are)\s+responsible\s+for\s+(?:providing|supplying|sending|sharing)\s+/i, "");
       clientRespIdx += 1;
       addFinding({
         id: `resp-client-${clientRespIdx}`,
@@ -1461,7 +1565,7 @@ function analyseLocal(originalText) {
       });
     }
   }
-  const devRespRe = /\b(?:you|developer|agency|team)\s+(?:should|will|can|must)\s+(?:handle|write|create|prepare|manage)\s+(product\s+descriptions?|copywriting|written\s+copy|content|seo|deployment|maintenance)\b/gi;
+  const devRespRe = /\b(?:you|the\s+developer|developer|freelancer|agency|your\s+team|team)\s+(?:should|will|can|must)\s+(?:handle|write|create|prepare|manage|provide|supply)\s+(all\s+content|product\s+descriptions?|copywriting|written\s+copy|content|text|images|seo|deployment|maintenance)\b/gi;
   let devRespIdx = 0;
   let drm;
   while ((drm = devRespRe.exec(text)) !== null) {
@@ -1627,7 +1731,7 @@ function analyseLocal(originalText) {
   }
   const relativeDateSpan = matchSpan(
     text,
-    /\b(?:launch\s+in\s+\d+\s+(?:days?|weeks?|months?)|in\s+\d+\s+(?:days?|weeks?|months?)|by\s+(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday))\b/i
+    /\b(?:(?:delivery|deliver|launch|ready|completed?)\s+in\s+\d+\s+(?:days?|weeks?|months?)|in\s+\d+\s+(?:days?|weeks?|months?)|by\s+(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday))\b/i
   );
   const vagueTimelineSpan = matchSpan(
     text,
@@ -1677,15 +1781,16 @@ function analyseLocal(originalText) {
       kind: "timeline"
     });
   } else if (relativeDateSpan) {
+    const isDeliveryTerm = domain === "logo" || domain === "graphic" || /delivery/i.test(relativeDateSpan.quote);
     addFinding({
       id: "timeline-relative",
       category: "Schedule",
-      title: "Launch timeline",
-      value: `To be confirmed (exact date for "${relativeDateSpan.quote}")`,
+      title: isDeliveryTerm ? "Delivery timeline" : "Launch timeline",
+      value: `To be confirmed (relative duration: "${relativeDateSpan.quote}" \u2014 no calendar date specified)`,
       status: "unclear",
       scope: "included",
       evidence: [relativeDateSpan],
-      explanation: "Client gave a relative timeframe without an exact calendar date or kickoff anchor.",
+      explanation: `Client gave a relative delivery duration ("${relativeDateSpan.quote}") without a kickoff date or calendar deadline. No calendar date is assumed.`,
       kind: "timeline"
     });
   } else if (vagueTimelineSpan) {
@@ -1772,7 +1877,8 @@ function analyseLocal(originalText) {
       kind: "deliverable"
     });
   }
-  if (statedPageCount !== null && !namedPagesSpan && !singlePageSpan && isWebLike) {
+  const hasPageConflict = findings.some((f) => f.conflictGroup === "page-count-mismatch");
+  if (statedPageCount !== null && !namedPagesSpan && !singlePageSpan && isWebLike && !hasPageConflict) {
     addFinding({
       id: "missing-page-names",
       category: "Information Architecture",
@@ -1783,6 +1889,94 @@ function analyseLocal(originalText) {
       evidence: [],
       explanation: "A page count was mentioned without listing which specific pages should be included.",
       kind: "page_list"
+    });
+  } else if ((domain === "web" || domain === "ecommerce") && statedPageCount === null && !namedPagesSpan && !singlePageSpan && !hasPageConflict) {
+    addFinding({
+      id: "missing-page-structure",
+      category: "Information Architecture",
+      title: "Website structure",
+      value: "To be confirmed",
+      status: "missing",
+      scope: "included",
+      evidence: [],
+      explanation: "No page count or specific page list was provided for the website.",
+      kind: "page_list"
+    });
+  }
+  const hasIncludedFeature = findings.some(
+    (f) => f.scope === "included" && f.kind === "feature" && !f.id.startsWith("missing-")
+  );
+  if (domain === "web" && !hasIncludedFeature) {
+    addFinding({
+      id: "missing-functionality",
+      category: "Functional Requirement",
+      title: "Required functionality",
+      value: "To be confirmed",
+      status: "missing",
+      scope: "included",
+      evidence: [],
+      explanation: "No explicit functional requirements or visitor actions were stated for the website.",
+      kind: "feature"
+    });
+  } else if (domain === "mobile" && !hasIncludedFeature) {
+    addFinding({
+      id: "missing-functionality",
+      category: "Functional Requirement",
+      title: "Core app functionality",
+      value: "To be confirmed",
+      status: "missing",
+      scope: "included",
+      evidence: [],
+      explanation: "No explicit features or user actions were stated for the mobile application.",
+      kind: "feature"
+    });
+  }
+  if (domain === "ecommerce" && !findings.some(
+    (f) => f.id === "product-catalog-size" || f.id === "feat-categories" || f.id === "feat-browse-products"
+  ) && !/\bcatalog(?:ue)?\b/i.test(text)) {
+    addFinding({
+      id: "missing-catalog-scope",
+      category: "Content & Inventory",
+      title: "Product catalogue scope",
+      value: "To be confirmed",
+      status: "missing",
+      scope: "included",
+      evidence: [],
+      explanation: "No product count, catalogue structure, or categories were specified for the online store.",
+      kind: "feature"
+    });
+  }
+  if (domain === "ecommerce" && !findings.some((f) => f.id.startsWith("feat-payments"))) {
+    addFinding({
+      id: "missing-payment-decision",
+      category: "Functional Requirement",
+      title: "Payment & checkout requirements",
+      value: "To be confirmed",
+      status: "missing",
+      scope: "included",
+      evidence: [],
+      explanation: "Payment methods and checkout flow were not specified for the online store.",
+      kind: "feature"
+    });
+  }
+  const hasContentResponsibility = findings.some(
+    (f) => f.kind === "responsibility" && f.status === "confirmed" && f.scope === "included" && /(content|text|copy|photo|image|menu|brand|logo|asset|material|guideline|product\s+description|product\s+detail|pricing|catalog)/i.test(
+      `${f.title} ${f.value}`
+    )
+  );
+  if ((domain === "web" || domain === "ecommerce" || domain === "logo" || domain === "graphic") && !hasContentResponsibility) {
+    addFinding({
+      id: "missing-content-responsibility",
+      category: "Content & Ownership",
+      title: domain === "logo" || domain === "graphic" ? "Content & branding inputs" : "Content responsibility",
+      value: "To be confirmed",
+      status: "missing",
+      scope: "included",
+      evidence: [],
+      explanation: domain === "ecommerce" ? "Responsibility for product details, photos, pricing, and branding materials was not specified." : domain === "logo" || domain === "graphic" ? "Responsibility for existing branding guidelines, text copy, and required input materials was not specified." : "Responsibility for website text, images, branding, and other content was not specified.",
+      kind: "responsibility",
+      owner: "Unassigned",
+      ownerSource: "unassigned"
     });
   }
   if (!findings.some((f) => f.kind === "constraint")) {
@@ -1843,12 +2037,12 @@ function analyseLocal(originalText) {
     addFinding({
       id: "missing-file-formats",
       category: "Deliverable Format",
-      title: "Output file formats & usage",
+      title: domain === "graphic" ? "Output file formats & dimensions" : "Output file formats & usage",
       value: "To be confirmed",
       status: "missing",
       scope: "included",
       evidence: [],
-      explanation: "Required file formats (e.g., SVG, PDF, PNG) and print/digital usage were not specified.",
+      explanation: domain === "graphic" ? "Required file formats (e.g., SVG, PDF, PNG), dimensions, and print/digital usage were not specified." : "Required file formats (e.g., SVG, PDF, PNG) and print/digital usage were not specified.",
       kind: "feature"
     });
   }
@@ -1862,6 +2056,19 @@ function analyseLocal(originalText) {
       scope: "included",
       evidence: [],
       explanation: "Confirm whether iOS, Android, or both platforms are required.",
+      kind: "infrastructure"
+    });
+  }
+  if (domain === "mobile" && !/\b(play\s+store|app\s+store|testflight|beta|release|deploy|publish|distribution|apk|ipa)\b/i.test(text)) {
+    addFinding({
+      id: "missing-release-expectations",
+      category: "Release & Distribution",
+      title: "Release expectations",
+      value: "To be confirmed",
+      status: "missing",
+      scope: "included",
+      evidence: [],
+      explanation: "Confirm whether Google Play Store, Apple App Store, or internal testing distribution is required.",
       kind: "infrastructure"
     });
   }
