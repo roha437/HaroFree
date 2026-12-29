@@ -12,6 +12,7 @@ import {
   classifyClauseIntent,
   extractMonetaryMentions,
   formatCurrencyAmount,
+  isDeferredOrFutureClause,
   selectProjectBudgetMentions,
 } from './semantics.ts';
 
@@ -391,7 +392,7 @@ export function analyseReplyLocal(input: AnalyzeReplyLocalInput): AnalyzeReplyLo
     extractNamedPages(trimmed).length >= 2 ||
     NEGATION_PAYMENT_RE.test(trimmed) ||
     POSITIVE_PAYMENT_RE.test(trimmed) ||
-    FUTURE_RE.test(trimmed) ||
+    isDeferredOrFutureClause(trimmed) ||
     /\b(hosting|domain|server|dns|photo|photos|photography|image|images|logo|copy|content|description|design|style|colour|color|figma|approve|approval|acceptance|sign[- ]?off|qa|mobile\s+responsive|razorpay|stripe|payment|budget|cost|price|deadline|launch|portal|dashboard|chatbot|crm|booking|sms)\b/i.test(trimmed);
 
   if (!hasAnyDomainSignal && PLEASANTRY_ONLY_RE.test(trimmed)) {
@@ -426,7 +427,7 @@ export function analyseReplyLocal(input: AnalyzeReplyLocalInput): AnalyzeReplyLo
     const t = clause.text;
     const span = makeSpan(replyText, clause.start, clause.end, replyId);
     const isConditional = CONDITIONAL_RE.test(t);
-    const isFuture = FUTURE_RE.test(t);
+    const isFuture = isDeferredOrFutureClause(t);
 
     // 0. Check pure numbered short answer like "1. Yes"
     if (clause.numberRef !== undefined && SHORT_AMBIGUOUS_RE.test(t.replace(/^\d{1,2}\s*[.):-]\s*/, '').trim())) {

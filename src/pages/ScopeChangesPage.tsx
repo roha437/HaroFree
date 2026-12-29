@@ -145,7 +145,8 @@ export function ScopeChangesPage() {
           c.reviewStatus !== 'needs_clarification' &&
           !c.flags.includes('requires_clarification') &&
           !c.flags.includes('unclear') &&
-          !c.flags.includes('conditional')
+          !c.flags.includes('conditional') &&
+          !c.flags.includes('future')
         ) {
           return false;
         }

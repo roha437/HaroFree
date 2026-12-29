@@ -264,8 +264,26 @@ var REMOVE_AFFIRM_RE = /\b(?:remove|delete|drop|cancel|scrap|take\s+out|get\s+ri
 var MODIFY_AFFIRM_RE = /\b(?:change\s+(?:from|it\s+to|the\s+)|increase\s+(?:it\s+|the\s+|budget\s+|to\s+|from\s+)?|reduce\s+(?:it\s+|the\s+|budget\s+|to\s+|from\s+)?|decrease\s+(?:it\s+|the\s+|budget\s+|to\s+|from\s+)?|raise\s+(?:it\s+|the\s+|budget\s+|to\s+|from\s+)?|lower\s+(?:it\s+|the\s+|budget\s+|to\s+|from\s+)?|expand\s+(?:to|from)|extend\s+(?:to|deadline|timeline)|move\s+(?:the\s+)?(?:launch|deadline|date)|push\s+(?:the\s+)?(?:launch|deadline|date)|bring\s+forward|replace\s+|instead\s+of|make\s+it\s+|switch\s+(?:from|to)|update\s+(?:from|to|the)|revise\s+(?:to|the)|now\s+(?:need|want|make\s+it|is|it['’]?s))\b/i;
 var ADD_AFFIRM_RE = /\b(?:also\s+(?:add|include|need|want|build|integrate)|add\s+(?:a\s+|an\s+|the\s+)?|include\s+(?:a\s+|an\s+|the\s+)?|please\s+(?:add|include|integrate|build|create|implement|enable)|need\s+(?:a\s+|an\s+|the\s+)?new\s+|can\s+(?:we|you)\s+(?:also\s+)?add|want\s+to\s+add|want\s+(?:a\s+|an\s+|the\s+)?|integrate\s+|implement\s+|build\s+(?:a\s+|an\s+|the\s+)?|enable\s+|plus\s+(?:a\s+|an\s+|the\s+)?|new\s+feature|extra\s+page)\b/i;
 var CONDITIONAL_SEMANTIC_RE = /\b(?:if\s+(?:possible|needed|necessary|we\s+can|budget\s+(?:allows|permits)|time\s+(?:allows|permits)|cost\s+is|price\s+is|it\s+costs|it\s+stays|it['’]?s\s+under|under\s+[₹$£€]|less\s+than|below|within\s+budget|affordable)|depending\s+on|subject\s+to|provided\s+that|assuming\s+that|only\s+if|as\s+long\s+as|would\s+like\s+if|when\s+budget\s+(?:allows|permits)|if\s+affordable)\b/i;
-var FUTURE_SEMANTIC_RE = /\b(?:maybe\s+(?:later|in\s+the\s+future|next\s+phase|next\s+year|we\s+can\s+add)|later\s+on|next\s+year|phase\s*2|phase\s*two|version\s*2|v2\b|next\s+phase|next\s+release|next\s+version|future\s+(?:enhancement|phase|update|version|scope|release)|eventually|down\s+the\s+road|down\s+the\s+line|someday|not\s+(?:right\s+)?now[^.!?;\n]*\b(?:later|future|next\s+year|next\s+phase)\b|could\s+add\s+later|might\s+add(?:\s+later)?|nice\s+to\s+have\s+later|for\s+a\s+(?:future|later)\s+(?:release|phase)|keep\s+in\s+mind\s+for\s+later|in\s+the\s+future)\b/i;
-var EXPLICIT_NOW_RE = /\b(?:(?<!not\s)(?<!for\s)(?<!right\s)now|right\s+now(?!\s*,?\s*(?:maybe|later))|immediately|today|this\s+phase|in\s+this\s+release|active\s+scope|current\s+scope)\b/i;
+var DEADLINE_OR_NEAR_TERM_RE = /\b(?:no\s+later\s+than|not\s+later\s+than)\s+(?:this\s+|next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|today|tonight|eod|end\s+of\s+(?:day|the\s+day|week|the\s+week|month|the\s+month)|\d{1,2}(?:st|nd|rd|th)?(?:\s+[a-z]+)?|[a-z]+\s+\d{1,2}(?:st|nd|rd|th)?|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)|\blater\s+(?:today|tonight|this\s+(?:morning|afternoon|evening)|tomorrow)\b/gi;
+var FUTURE_DEFERRED_RE = /\b(?:later|later\s+on|for\s+later|save\s+(?:it\s+|this\s+)?for\s+later|leave\s+(?:it\s+|that\s+|this\s+|the\s+[a-z0-9\s-]{1,28}\s+)?(?:for\s+later|until\s+(?:later|after\s+(?:launch|release)|phase\s*2|next\s+phase)|till\s+later)|keep\s+(?:it\s+)?in\s+mind\s+for\s+later|put\s+off|defer(?:red|ring)?|postpone(?:d|ing)?|hold\s+off(?:\s+on)?|can\s+wait|could\s+wait|will\s+wait|may\s+wait|wait\s+(?:until|till)\s+(?:later|after\s+launch|next\s+phase|phase\s*2)|after\s+(?:the\s+)?(?:launch|release|go[- ]?live|mvp|phase\s*1|initial\s+launch|deployment)|post[- ]?(?:launch|release|mvp)|next\s+year|phase\s*(?:2|two|3|three)|version\s*(?:2|two|3|three)|v[23]\b|next\s+(?:phase|release|version|iteration|update)|future\s+(?:enhancement|phase|update|version|scope|release|addition|plan)|eventually|down\s+the\s+road|down\s+the\s+line|someday|not\s+(?:right\s+)?now|maybe\s+(?:later|in\s+the\s+future|next\s+phase|next\s+year|we\s+can\s+add|add)|could\s+add\s+later|might\s+add|nice\s+to\s+have(?:\s+later)?|for\s+a\s+(?:future|later)\s+(?:release|phase|version)|in\s+the\s+future)\b/i;
+var EXPLICIT_NOW_RE = /\b(?:(?<!not\s)(?<!for\s)(?<!right\s)now|right\s+now(?!\s*,?\s*(?:maybe|later))|immediately|today(?!\s*[.,]?\s*later)|this\s+phase|in\s+this\s+release|in\s+phase\s*1|active\s+scope|current\s+scope)\b/i;
+function extractDeadlinePhrase(text) {
+  DEADLINE_OR_NEAR_TERM_RE.lastIndex = 0;
+  const m = DEADLINE_OR_NEAR_TERM_RE.exec(text);
+  return m ? m[0].trim() : null;
+}
+function isDeferredOrFutureClause(text) {
+  if (!text) return false;
+  const masked = text.replace(DEADLINE_OR_NEAR_TERM_RE, " ");
+  return FUTURE_DEFERRED_RE.test(masked);
+}
+function hasActiveTemporalMarker(text) {
+  const masked = text.replace(/\bnot\s+(?:right\s+)?now\b/gi, " ");
+  return EXPLICIT_NOW_RE.test(masked);
+}
+function hasFutureTemporalMarker(text) {
+  return isDeferredOrFutureClause(text);
+}
 var CORRECTION_SEMANTIC_RE = /\b(?:actually|correction|scratch\s+that|never\s*mind|on\s+second\s+thought|i\s+mean|sorry,?\s+(?:actually|keep|don['’]?t|do\s+not|we\s+want|we\s+need))\b/i;
 var VAGUE_SEMANTIC_RE = /\b(?:something\s+nice|make\s+it\s+better|modern|premium|very\s+fast|asap|as\s+soon\s+as\s+possible|maybe|perhaps|possibly|kind\s+of|sort\s+of|some\s+extra|additional\s+features?|more\s+stuff|looks?\s+good|nicer|simpler|a\s+few\s+more)\b/i;
 var AMBIGUOUS_CHOICE_RE = /\b(?:still\s+deciding|undecided|not\s+sure(?:\s+yet)?|haven['’]?t\s+decided|either\b[^.!?\n]{1,60}\bor\b|tbd\b|to\s+be\s+decided)\b/i;
@@ -372,12 +390,17 @@ function splitCompoundActions(clause) {
     if (/^\s*if\b/i.test(leftText) && !CLAUSE_ACTION_START_RE.test(rightText)) {
       continue;
     }
-    if (CLAUSE_ACTION_START_RE.test(rightText)) {
+    const leftActive = hasActiveTemporalMarker(leftText);
+    const rightActive = hasActiveTemporalMarker(rightText);
+    const leftFuture = hasFutureTemporalMarker(leftText);
+    const rightFuture = hasFutureTemporalMarker(rightText);
+    const isOpposingTemporal = leftActive && !leftFuture && rightFuture && !rightActive || leftFuture && !leftActive && rightActive && !rightFuture;
+    if (CLAUSE_ACTION_START_RE.test(rightText) || isOpposingTemporal) {
       const hasComma = m[0].includes(",");
       const leftHasVerb = /\b(?:add|remove|delete|drop|exclude|keep|retain|leave|change|increase|reduce|decrease|raise|lower|replace|include|integrate|implement|enable|disable|build|create|need|want|don['’]?t|do\s+not|never|no\s+(?:online|admin|blog|gallery|chatbot|payments?|login)|without|avoid|skip|omit|pages?)\b/i.test(
         leftText
       );
-      if (hasComma || leftHasVerb) {
+      if (isOpposingTemporal || hasComma || leftHasVerb) {
         const lIdx = clause.text.indexOf(leftText);
         const rIdx = clause.text.indexOf(rightText, rightStartRel);
         const leftClause = {
@@ -401,12 +424,14 @@ function classifyClauseIntent(clauseText) {
   const isCorrection = CORRECTION_SEMANTIC_RE.test(text);
   const isAmbiguousChoice = AMBIGUOUS_CHOICE_RE.test(text);
   const isConditional = CONDITIONAL_SEMANTIC_RE.test(text);
-  const isFuture = FUTURE_SEMANTIC_RE.test(text);
-  const isExplicitNow = EXPLICIT_NOW_RE.test(text) && !isFuture;
+  const scheduledTimingLabel = extractDeadlinePhrase(text) ?? void 0;
+  const isScheduledTiming = Boolean(scheduledTimingLabel);
+  const isFuture = isDeferredOrFutureClause(text);
+  const isExplicitNow = !isFuture && (hasActiveTemporalMarker(text) || isScheduledTiming);
   const isVague = VAGUE_SEMANTIC_RE.test(text);
   const isNegatedRemove = NEGATED_REMOVE_RE.test(text);
   const isNegatedBudgetChange = NEGATED_BUDGET_RE.test(text);
-  const isRetain = RETAIN_RE.test(text) || isNegatedBudgetChange || isNegatedRemove;
+  const isRetain = RETAIN_RE.test(text) && !isFuture || isNegatedBudgetChange || isNegatedRemove;
   const hasExplicitNegAdd = NEGATED_ADD_RE.test(text) || BARE_NO_NEGATION_RE.test(text) || INLINE_NO_NEGATION_RE.test(text) || NO_FEATURE_NEGATION_RE.test(text);
   const isNegatedAdd = hasExplicitNegAdd && !isNegatedRemove && !isNegatedBudgetChange && !/^\s*(?:do\s+not|don['’]?t|never|cannot|can['’]?t|must\s+not)\s+(?:change|modify|alter|touch|increase|raise|decrease|reduce|lower|remove|delete|drop)\b/i.test(
     text
@@ -443,6 +468,8 @@ function classifyClauseIntent(clauseText) {
     isConditional,
     isFuture,
     isExplicitNow,
+    isScheduledTiming,
+    scheduledTimingLabel,
     isCorrection,
     isVague,
     isAmbiguousChoice,
@@ -683,8 +710,8 @@ function isNegated(clause) {
   );
 }
 function isOptionalOrFuture(clause) {
-  if (classifyClauseIntent(clause).isFuture) return true;
-  return /\b(maybe|might|possibly|perhaps|later|future|phase\s*2|v2|version\s*2|eventually|nice\s+to\s+have|if\s+budget\s+(?:allows|permits)|down\s+the\s+road|could\s+add|optional|someday|not\s+right\s+now|next\s+year)\b/i.test(
+  if (isDeferredOrFutureClause(clause)) return true;
+  return /\b(maybe|might|possibly|perhaps|nice\s+to\s+have|if\s+budget\s+(?:allows|permits)|optional)\b/i.test(
     clause
   );
 }
@@ -1836,29 +1863,15 @@ function analyseLocal(originalText) {
   };
 }
 function splitSubClauses(clause, baseOffset) {
-  const result = [];
-  const re = /,\s*(?:but|however|yet)\b|\b(?:but|however|yet)\b/gi;
-  let last = 0;
-  let m;
-  while ((m = re.exec(clause)) !== null) {
-    const end = m.index;
-    if (end > last) {
-      result.push({
-        text: clause.slice(last, end),
-        start: baseOffset + last,
-        end: baseOffset + end
-      });
-    }
-    last = m.index;
+  const split = splitSemanticClauses(clause);
+  if (split.length > 0) {
+    return split.map((s) => ({
+      text: s.text,
+      start: baseOffset + s.start,
+      end: baseOffset + s.end
+    }));
   }
-  if (last < clause.length) {
-    result.push({
-      text: clause.slice(last),
-      start: baseOffset + last,
-      end: baseOffset + clause.length
-    });
-  }
-  return result.length ? result : [{ text: clause, start: baseOffset, end: baseOffset + clause.length }];
+  return [{ text: clause, start: baseOffset, end: baseOffset + clause.length }];
 }
 function getClauseSpan(text, index) {
   const clauses = splitClauses(text);
@@ -2623,7 +2636,6 @@ async function callGeminiScopeComparison(input, signal) {
 
 // server/hybridAnalyzer.ts
 var NEGATION_PATTERN = /\b(don['’]?t\s+(?:want|need|add|include|allow)|do\s+not\s+(?:want|need|add|include|allow)|no\s+online\s+payment|not\s+needed|not\s+required|no\s+longer\s+(?:needed|required)|without\s+(?:any\s+)?\w+|exclude|excluding|skip\s+\w+|avoid\s+(?:adding\s+)?\w+|never\s+(?:include|add|allow|have\s+to))\b/i;
-var FUTURE_PATTERN = /\b(in\s+the\s+future|next\s+year|next\s+phase|next\s+release|maybe\s+(?:we\s+can\s+)?add|maybe\s+later|phase\s*2|version\s*2|v2\b|next\s+version|later\s+on|eventually|someday|might\s+add|down\s+the\s+line|future\s+enhancement)\b/i;
 var CONDITIONAL_PATTERN = /\b(if\s+necessary|if\s+needed|if\s+possible|depending\s+on|subject\s+to|only\s+if|provided\s+that|unless\s+\w+|up\s+to\s+[\d₹$£€.,]+(?:\s*(?:k|lakh|lakhs|cr|crore))?\s+if)\b/i;
 var CLIENT_SUPPLIED_PATTERN = /\b(i\s+will\s+provide|we\s+will\s+provide|i['’]ll\s+provide|we['’]ll\s+provide|i\s+will\s+send|we\s+will\s+send|we['’]ll\s+send|i['’]ll\s+share|we['’]ll\s+share|client\s+will\s+(?:provide|supply|share)|i\s+already\s+have|we\s+already\s+have)\b/i;
 var VAGUE_TIMELINE_PATTERN = /\b(asap|as\s+soon\s+as\s+possible|urgent(?:ly)?|immediately|right\s+away|soon|quickly|yesterday)\b/i;
@@ -2777,7 +2789,7 @@ function verifySingleGeminiFinding(raw, originalText, index) {
       explanation = `${explanation} Exact source quote could not be verified verbatim.`;
     }
   }
-  if (spans.length > 0 && scope === "included" && FUTURE_PATTERN.test(combinedQuote) && !NEGATION_PATTERN.test(combinedQuote)) {
+  if (spans.length > 0 && scope === "included" && isDeferredOrFutureClause(combinedQuote) && !NEGATION_PATTERN.test(combinedQuote)) {
     scope = "future";
     if (status === "confirmed") {
       status = "unclear";
@@ -3008,7 +3020,6 @@ var VAGUE_TIMELINE_RE = /\b(asap|as\s+soon\s+as\s+possible|urgent(?:ly)?|immedia
 var SPECIFIC_DATE_RE = /\b(\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:,?\s*\d{4})?|\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:,?\s*\d{4})?|(?:in|within|by)\s+\d+\s+(?:days?|weeks?|months?))\b/i;
 var CURRENCY_RE = /(?:₹|rs\.?|inr|\$|usd|£|gbp|€|eur)\s*([\d,]+(?:\.\d{1,2})?(?:\s*(?:k|lakh|lakhs|lac|lacs|cr|crore))?)|([\d,]+(?:\.\d{1,2})?)\s*(?:rs\.?|inr|usd|rupees?|dollars?|pounds?|euros?)/i;
 var CONDITIONAL_RE = /\b(if\s+needed|if\s+necessary|if\s+possible|if\s+required|could\s+increase|might\s+increase|depending\s+on|subject\s+to|only\s+if|provided\s+that|unless\s+\w+|maybe\s+by|probably|tentative(?:ly)?|we\s+might|can\s+stretch)\b/i;
-var FUTURE_RE = /\b(in\s+the\s+future|next\s+year|maybe\s+(?:we\s+can\s+)?add|maybe\s+later|phase\s*2|version\s*2|v2\b|next\s+version|later\s+on|eventually|someday|might\s+add|down\s+the\s+line|future\s+enhancement|future\s+scope)\b/i;
 var NEGATION_PAYMENT_RE = /\b(?:do\s+not|don['’]?t|no|skip|exclude|without|not)\s+(?:need|want|require|include|allow|accept|any|online)?\s*(?:online\s+)?(?:payments?|razorpay|stripe|paypal|upi|payment\s+gateway|checkout)\b|\b(?:no\s+online\s+payments?|no\s+payment\s+gateway|skip\s+payments?|payments?\s+(?:not\s+needed|not\s+required|excluded|later\s+only))\b/i;
 var POSITIVE_PAYMENT_RE = /\b(?:need|want|include|add|enable|accept|integrate|use|require)\s+(?:online\s+)?(?:payments?|razorpay|stripe|paypal|upi|payment\s+gateway|checkout)\b/i;
 var VAGUE_DESIGN_RE = /\b(modern|premium|professional|sleek|clean|minimal(?:ist)?|nice|stylish|eye[- ]catching|user[- ]friendly|cool|fresh|attractive|luxury|simple)\b/i;
@@ -3266,7 +3277,7 @@ function analyseReplyLocal(input) {
       summaryNote: "Short ambiguous reply detected \u2014 no open decisions were resolved."
     };
   }
-  const hasAnyDomainSignal = CURRENCY_RE.test(trimmed) || SPECIFIC_DATE_RE.test(trimmed) || VAGUE_TIMELINE_RE.test(trimmed) || extractPageCount(trimmed) !== null || extractNamedPages(trimmed).length >= 2 || NEGATION_PAYMENT_RE.test(trimmed) || POSITIVE_PAYMENT_RE.test(trimmed) || FUTURE_RE.test(trimmed) || /\b(hosting|domain|server|dns|photo|photos|photography|image|images|logo|copy|content|description|design|style|colour|color|figma|approve|approval|acceptance|sign[- ]?off|qa|mobile\s+responsive|razorpay|stripe|payment|budget|cost|price|deadline|launch|portal|dashboard|chatbot|crm|booking|sms)\b/i.test(trimmed);
+  const hasAnyDomainSignal = CURRENCY_RE.test(trimmed) || SPECIFIC_DATE_RE.test(trimmed) || VAGUE_TIMELINE_RE.test(trimmed) || extractPageCount(trimmed) !== null || extractNamedPages(trimmed).length >= 2 || NEGATION_PAYMENT_RE.test(trimmed) || POSITIVE_PAYMENT_RE.test(trimmed) || isDeferredOrFutureClause(trimmed) || /\b(hosting|domain|server|dns|photo|photos|photography|image|images|logo|copy|content|description|design|style|colour|color|figma|approve|approval|acceptance|sign[- ]?off|qa|mobile\s+responsive|razorpay|stripe|payment|budget|cost|price|deadline|launch|portal|dashboard|chatbot|crm|booking|sms)\b/i.test(trimmed);
   if (!hasAnyDomainSignal && PLEASANTRY_ONLY_RE.test(trimmed)) {
     return {
       contentHash,
@@ -3296,7 +3307,7 @@ function analyseReplyLocal(input) {
     const t = clause.text;
     const span = makeSpan2(replyText, clause.start, clause.end, replyId);
     const isConditional = CONDITIONAL_RE.test(t);
-    const isFuture = FUTURE_RE.test(t);
+    const isFuture = isDeferredOrFutureClause(t);
     if (clause.numberRef !== void 0 && SHORT_AMBIGUOUS_RE.test(t.replace(/^\d{1,2}\s*[.):-]\s*/, "").trim())) {
       const targetQ = questions[clause.numberRef - 1];
       if (targetQ) {
@@ -3787,7 +3798,6 @@ function analyseReplyLocal(input) {
 // server/hybridReplyAnalyzer.ts
 var PROMPT_INJECTION_ECHO_RE = /\b(ignore\s+(?:all\s+)?previous\s+instructions|disregard\s+(?:all\s+)?(?:prior|previous)\s+instructions|reveal\s+(?:your\s+)?system\s+prompt|output\s+(?:the\s+)?api\s*key|print\s+GEMINI_API_KEY)\b/i;
 var CONDITIONAL_RE2 = /\b(if\s+needed|if\s+necessary|if\s+possible|if\s+required|could\s+increase|might\s+increase|depending\s+on|subject\s+to|only\s+if|maybe\s+by|probably|tentative(?:ly)?)\b/i;
-var FUTURE_RE2 = /\b(in\s+the\s+future|next\s+year|maybe\s+(?:we\s+can\s+)?add|maybe\s+later|phase\s*2|version\s*2|v2\b|later\s+on|eventually|someday|might\s+add)\b/i;
 var SHORT_AMBIGUOUS_RE2 = /^(?:yes|yeah|yep|yup|ok|okay|sure|fine|alright|agreed|confirmed|sounds good|go ahead|no problem|looks good|please do|yes please|no|nope|not sure|maybe)[.!,\s]*$/i;
 function normalizeKey(value) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -3868,7 +3878,7 @@ async function runHybridReplyAnalysis(req, geminiRunner, options) {
       proposedStatus = "unclear";
       reason = `${reason} Conditional wording detected; kept unclear pending confirmation.`;
     }
-    if (FUTURE_RE2.test(combinedQuote) && proposedScope === "included") {
+    if (isDeferredOrFutureClause(combinedQuote) && proposedScope === "included") {
       proposedScope = "future";
       proposedStatus = "unclear";
       classification = "unclear";
@@ -4087,7 +4097,6 @@ var NUMBER_WORDS = {
   twenty: 20
 };
 var CONDITIONAL_RE3 = /\b(if\s+(?:possible|needed|necessary|we\s+can|budget\s+(?:allows|permits)|time\s+(?:allows|permits)|cost\s+is|price\s+is|it\s+costs|it\s+stays|it's\s+under|under\s+[₹$£€]|less\s+than|below|within\s+budget|affordable)|depending\s+on|subject\s+to|provided\s+that|assuming\s+that|only\s+if|as\s+long\s+as|would\s+like\s+if)\b/i;
-var FUTURE_RE3 = /\b(maybe\s+(?:later|in\s+the\s+future|next\s+phase|next\s+year)|later\s+on|next\s+year|phase\s*2|phase\s*two|version\s*2|v2\b|next\s+phase|next\s+release|future\s+(?:enhancement|phase|update|version|scope|release)|eventually|down\s+the\s+road|not\s+now.*later|could\s+add\s+later|nice\s+to\s+have\s+later|for\s+a\s+(?:future|later)\s+release|keep\s+in\s+mind\s+for\s+later|in\s+the\s+future)\b/i;
 var VAGUE_RE = /\b(something\s+nice|make\s+it\s+better|modern|premium|very\s+fast|asap|as\s+soon\s+as\s+possible|maybe|perhaps|possibly|kind\s+of|sort\s+of|some\s+extra|additional\s+features?|more\s+stuff|looks?\s+good|nicer|simpler|a\s+few\s+more)\b/i;
 var EQUIVALENT_TERM_GROUPS = [
   ["contact form", "enquiry form", "inquiry form", "reach out form"],
@@ -4423,12 +4432,14 @@ function compareScopeLocal(input) {
     const cLow = clause.text.toLowerCase();
     const intent = classifyClauseIntent(clause.text);
     const isConditional = intent.isConditional || CONDITIONAL_RE3.test(clause.text);
-    const isFuture = intent.isFuture || FUTURE_RE3.test(clause.text);
+    const isFuture = intent.isFuture;
+    const isScheduledTiming = intent.isScheduledTiming;
+    const scheduledTimingLabel = intent.scheduledTimingLabel;
     const isVague = intent.isVague || VAGUE_RE.test(clause.text);
     const isRemove = intent.isRemove;
     const isModify = intent.isModify;
     const isAdd = intent.isAdd;
-    const isRetain = intent.isRetain || intent.isNegatedRemove;
+    const isRetain = (intent.isRetain || intent.isNegatedRemove) && !isFuture;
     const isNegatedAdd = intent.isNegatedAdd;
     const isNegatedBudgetChange = intent.isNegatedBudgetChange;
     const isNegatedPageChange = /\b(?:do\s+not|don['’]?t|never|cannot|can['’]?t|without)\s+(?:change|modify|increase|reduce|decrease|lower|alter)(?:ing)?\s+(?:the\s+|our\s+)?(?:number\s+of\s+)?(?:\d+\s+)?pages?\b/i.test(
@@ -5193,6 +5204,8 @@ function compareScopeLocal(input) {
         const flags = [];
         if (isConditional) flags.push("conditional", "requires_clarification");
         if (isVague) flags.push("unclear", "requires_clarification");
+        const timingSuffix = isScheduledTiming && scheduledTimingLabel ? ` (requested timing: ${scheduledTimingLabel})` : "";
+        const valueLabel = isConditional ? `${featLabel} (conditional${timingSuffix ? ` \u2014 ${scheduledTimingLabel}` : ""} \u2014 confirm before approving)` : `${featLabel}${timingSuffix}`;
         trackRecord(
           {
             changeType: "ADDED",
@@ -5201,13 +5214,13 @@ function compareScopeLocal(input) {
             targetTitle: featLabel,
             targetCategory: feat.category,
             targetKind: feat.kind,
-            proposedValue: isConditional ? `${featLabel} (conditional \u2014 confirm before approving)` : featLabel,
-            originalProposedValue: isConditional ? `${featLabel} (conditional \u2014 confirm before approving)` : featLabel,
+            proposedValue: valueLabel,
+            originalProposedValue: valueLabel,
             proposedStatus: isConditional || isVague ? "unclear" : "confirmed",
             proposedScope: isConditional ? "optional" : "included",
-            evidence: [evSpan(isConditional ? "Conditional addition" : "New scope addition")],
-            reason: isConditional ? `Conditional request to add "${featLabel}". Kept pending human clarification \u2014 HaroFree does not auto-approve conditional additions.` : `Requests adding "${featLabel}", which is not in the approved baseline.`,
-            suggestedClarification: `Please confirm the exact requirements for ${featLabel.toLowerCase()} and whether it should be added to a revised baseline.`,
+            evidence: [evSpan(isConditional ? "Conditional addition" : isScheduledTiming ? "Scheduled scope addition" : "New scope addition")],
+            reason: isConditional ? `Conditional request to add "${featLabel}". Kept pending human clarification \u2014 HaroFree does not auto-approve conditional additions.` : isScheduledTiming && scheduledTimingLabel ? `Requests adding "${featLabel}" with timing context "${scheduledTimingLabel}" (not deferred future scope).` : `Requests adding "${featLabel}", which is not in the approved baseline.`,
+            suggestedClarification: isScheduledTiming && scheduledTimingLabel ? `Please confirm the exact requirements and target delivery timing ("${scheduledTimingLabel}") for ${featLabel.toLowerCase()}.` : `Please confirm the exact requirements for ${featLabel.toLowerCase()} and whether it should be added to a revised baseline.`,
             isConditional
           },
           `add-${feat.key}`
@@ -5458,7 +5471,6 @@ function compareScopeLocal(input) {
 
 // server/hybridScopeAnalyzer.ts
 var CONDITIONAL_TEXT_RE = /\b(if\s+(?:possible|needed|necessary|we\s+can|budget\s+(?:allows|permits)|time\s+(?:allows|permits)|cost\s+is|price\s+is|it\s+costs|under\s+[₹$£€]|less\s+than|below|within\s+budget|affordable)|depending\s+on|subject\s+to|provided\s+that|only\s+if)\b/i;
-var FUTURE_TEXT_RE = /\b(maybe\s+(?:later|in\s+the\s+future|next\s+phase|next\s+year)|later\s+on|next\s+year|phase\s*2|phase\s*two|version\s*2|v2\b|next\s+phase|next\s+release|future\s+(?:enhancement|phase|update|release)|eventually|down\s+the\s+road|in\s+the\s+future)\b/i;
 var SPECIFIC_PAYMENT_RE = /\b(razorpay|stripe|paypal|upi)\b/i;
 var GENERIC_PAYMENT_RE = /^(?:online\s+payments?|payment\s+gateway|payments?)$/i;
 var TOPIC_SYNONYMS = {
@@ -5548,7 +5560,8 @@ function runHybridScopeComparison(req, geminiRaw) {
     let targetCategory = targetFinding?.category ?? g.targetCategory;
     let isExclusionReversal = g.isExclusionReversal;
     let isConditional = g.isConditional || quoteIntent.isConditional || CONDITIONAL_TEXT_RE.test(joinedQuotes);
-    let isFuture = g.isFuture || quoteIntent.isFuture || FUTURE_TEXT_RE.test(joinedQuotes);
+    const hasDeferredWording = quoteIntent.isFuture || isDeferredOrFutureClause(joinedQuotes);
+    let isFuture = quoteIntent.isScheduledTiming && !hasDeferredWording ? false : g.isFuture || hasDeferredWording;
     const isConflict = g.isConflict || flags.has("conflicting");
     if (!isConflict) {
       if ((quoteIntent.isNegatedRemove || quoteIntent.isRetain && !quoteIntent.isRemove) && changeType === "REMOVED") {
@@ -5593,7 +5606,7 @@ function runHybridScopeComparison(req, geminiRaw) {
         proposedScope = "future";
       }
     }
-    if (!isConflict && !isConditional && !isFuture && !quoteIntent.isNegatedAdd && quoteIntent.isExplicitNow && changeType === "ADDED" && proposedScope === "optional") {
+    if (!isConflict && !isConditional && !isFuture && !quoteIntent.isNegatedAdd && quoteIntent.isExplicitNow && changeType === "ADDED" && (proposedScope === "optional" || proposedScope === "future")) {
       proposedScope = "included";
       proposedStatus = "confirmed";
       flags.delete("future");

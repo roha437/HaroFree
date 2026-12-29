@@ -50,7 +50,6 @@ const NUMBER_WORDS: Record<string, number> = {
 };
 
 const CONDITIONAL_RE = /\b(if\s+(?:possible|needed|necessary|we\s+can|budget\s+(?:allows|permits)|time\s+(?:allows|permits)|cost\s+is|price\s+is|it\s+costs|it\s+stays|it's\s+under|under\s+[₹$£€]|less\s+than|below|within\s+budget|affordable)|depending\s+on|subject\s+to|provided\s+that|assuming\s+that|only\s+if|as\s+long\s+as|would\s+like\s+if)\b/i;
-const FUTURE_RE = /\b(maybe\s+(?:later|in\s+the\s+future|next\s+phase|next\s+year)|later\s+on|next\s+year|phase\s*2|phase\s*two|version\s*2|v2\b|next\s+phase|next\s+release|future\s+(?:enhancement|phase|update|version|scope|release)|eventually|down\s+the\s+road|not\s+now.*later|could\s+add\s+later|nice\s+to\s+have\s+later|for\s+a\s+(?:future|later)\s+release|keep\s+in\s+mind\s+for\s+later|in\s+the\s+future)\b/i;
 const VAGUE_RE = /\b(something\s+nice|make\s+it\s+better|modern|premium|very\s+fast|asap|as\s+soon\s+as\s+possible|maybe|perhaps|possibly|kind\s+of|sort\s+of|some\s+extra|additional\s+features?|more\s+stuff|looks?\s+good|nicer|simpler|a\s+few\s+more)\b/i;
 const REMOVE_RE = /\b(remove|delete|drop|exclude|cancel|scrap|omit|skip|take\s+out|no\s+longer\s+(?:needed|required|want)|don'?t\s+need\s+(?:it\s+|that\s+|the\s+)?(?:anymore|any\s+more)|do\s+not\s+need\s+(?:it\s+|that\s+|the\s+)?(?:anymore|any\s+more)|without\s+(?:the\s+)?)\b/i;
 const MODIFY_RE = /\b(change\s+(?:from|it\s+to|the\s+)|increase\s+(?:it\s+|the\s+|budget\s+|to\s+)|reduce\s+(?:it\s+|the\s+|budget\s+|to\s+)|raise\s+(?:it\s+|the\s+|budget\s+|to\s+)|lower\s+(?:it\s+|the\s+|budget\s+|to\s+)|expand\s+(?:to|from)|extend\s+(?:to|deadline|timeline)|move\s+(?:the\s+)?(?:launch|deadline|date)|push\s+(?:the\s+)?(?:launch|deadline|date)|bring\s+forward|replace\s+|instead\s+of|actually[, ]|make\s+it\s+|switch\s+(?:from|to)|update\s+(?:from|to|the)|revise\s+(?:to|the)|now\s+(?:need|want|make\s+it|is|it'?s))\b/i;
@@ -535,12 +534,14 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
     const cLow = clause.text.toLowerCase();
     const intent = classifyClauseIntent(clause.text);
     const isConditional = intent.isConditional || CONDITIONAL_RE.test(clause.text);
-    const isFuture = intent.isFuture || FUTURE_RE.test(clause.text);
+    const isFuture = intent.isFuture;
+    const isScheduledTiming = intent.isScheduledTiming;
+    const scheduledTimingLabel = intent.scheduledTimingLabel;
     const isVague = intent.isVague || VAGUE_RE.test(clause.text);
     const isRemove = intent.isRemove;
     const isModify = intent.isModify;
     const isAdd = intent.isAdd;
-    const isRetain = intent.isRetain || intent.isNegatedRemove;
+    const isRetain = (intent.isRetain || intent.isNegatedRemove) && !isFuture;
     const isNegatedAdd = intent.isNegatedAdd;
     const isNegatedBudgetChange = intent.isNegatedBudgetChange;
 
@@ -1401,11 +1402,18 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
         continue;
       }
 
-      // Priority H: New feature / page addition (including conditional additions)
+      // Priority H: New feature / page addition (including conditional and scheduled-timing additions)
       if (!baseMatch && !isRemove) {
         const flags: ScopeChangeFlag[] = [];
         if (isConditional) flags.push('conditional', 'requires_clarification');
         if (isVague) flags.push('unclear', 'requires_clarification');
+        const timingSuffix =
+          isScheduledTiming && scheduledTimingLabel
+            ? ` (requested timing: ${scheduledTimingLabel})`
+            : '';
+        const valueLabel = isConditional
+          ? `${featLabel} (conditional${timingSuffix ? ` — ${scheduledTimingLabel}` : ''} — confirm before approving)`
+          : `${featLabel}${timingSuffix}`;
         trackRecord(
           {
             changeType: 'ADDED',
@@ -1414,15 +1422,19 @@ export function compareScopeLocal(input: CompareScopeLocalInput): CompareScopeLo
             targetTitle: featLabel,
             targetCategory: feat.category,
             targetKind: feat.kind,
-            proposedValue: isConditional ? `${featLabel} (conditional — confirm before approving)` : featLabel,
-            originalProposedValue: isConditional ? `${featLabel} (conditional — confirm before approving)` : featLabel,
+            proposedValue: valueLabel,
+            originalProposedValue: valueLabel,
             proposedStatus: isConditional || isVague ? 'unclear' : 'confirmed',
             proposedScope: isConditional ? 'optional' : 'included',
-            evidence: [evSpan(isConditional ? 'Conditional addition' : 'New scope addition')],
+            evidence: [evSpan(isConditional ? 'Conditional addition' : isScheduledTiming ? 'Scheduled scope addition' : 'New scope addition')],
             reason: isConditional
               ? `Conditional request to add "${featLabel}". Kept pending human clarification — HaroFree does not auto-approve conditional additions.`
+              : isScheduledTiming && scheduledTimingLabel
+              ? `Requests adding "${featLabel}" with timing context "${scheduledTimingLabel}" (not deferred future scope).`
               : `Requests adding "${featLabel}", which is not in the approved baseline.`,
-            suggestedClarification: `Please confirm the exact requirements for ${featLabel.toLowerCase()} and whether it should be added to a revised baseline.`,
+            suggestedClarification: isScheduledTiming && scheduledTimingLabel
+              ? `Please confirm the exact requirements and target delivery timing ("${scheduledTimingLabel}") for ${featLabel.toLowerCase()}.`
+              : `Please confirm the exact requirements for ${featLabel.toLowerCase()} and whether it should be added to a revised baseline.`,
             isConditional,
           },
           `add-${feat.key}`

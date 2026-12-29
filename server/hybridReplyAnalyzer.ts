@@ -6,7 +6,7 @@ import type {
 } from '../src/types/harofree.ts';
 import { analyseReplyLocal } from '../src/lib/replyAnalyzer.ts';
 import { resolveReplyEvidenceSpans } from '../src/lib/replyValidation.ts';
-import { extractMonetaryMentions, selectProjectBudgetMentions } from '../src/lib/semantics.ts';
+import { extractMonetaryMentions, isDeferredOrFutureClause, selectProjectBudgetMentions } from '../src/lib/semantics.ts';
 import {
   GEMINI_MODEL,
   type GeminiRawReplyAnalysis,
@@ -146,7 +146,7 @@ export async function runHybridReplyAnalysis(
     }
 
     // Guard 3: Future/optional phrases never become confirmed active deliverables
-    if (FUTURE_RE.test(combinedQuote) && proposedScope === 'included') {
+    if (isDeferredOrFutureClause(combinedQuote) && proposedScope === 'included') {
       proposedScope = 'future';
       proposedStatus = 'unclear';
       classification = 'unclear';

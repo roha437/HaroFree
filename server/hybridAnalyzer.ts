@@ -1,5 +1,5 @@
 import type { AnalysisResult, EvidenceSpan, Finding } from '../src/types/harofree.ts';
-import { classifyClauseIntent } from '../src/lib/semantics.ts';
+import { classifyClauseIntent, isDeferredOrFutureClause } from '../src/lib/semantics.ts';
 import { GEMINI_MODEL, type GeminiRawAnalysis, type GeminiRawFinding } from './geminiClient.ts';
 
 export interface VerificationSummary {
@@ -270,11 +270,12 @@ function verifySingleGeminiFinding(
     }
   }
 
-  // Rule 2: Future-intent guard — prevent "maybe add X in future" from becoming confirmed included scope
+  // Rule 2: Future-intent guard — prevent deferred/future phrases from becoming confirmed included scope
+  // (while preserving deadline phrases like "no later than Friday" and "later today")
   if (
     spans.length > 0 &&
     scope === 'included' &&
-    FUTURE_PATTERN.test(combinedQuote) &&
+    isDeferredOrFutureClause(combinedQuote) &&
     !NEGATION_PATTERN.test(combinedQuote)
   ) {
     scope = 'future';

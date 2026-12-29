@@ -59,14 +59,14 @@ export function QuestionsPage() {
     <AppShell pageTitle="Client Questions">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 md:py-7">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
-          <div>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-5">
+          <div className="min-w-0">
             <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">Questions for your client</h1>
             <p className="text-xs sm:text-sm text-[#556E52] dark:text-[#C7E9A5]">
               Resolve important decisions before committing to scope. Nothing is sent automatically.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <Link
               to="/replies"
               className="min-h-[40px] px-3.5 rounded-[10px] text-xs sm:text-sm font-medium border border-[#2E5D2C]/30 dark:border-[#8FCF6A]/40 bg-[#EBF6E2] dark:bg-[#1B3B1A] text-[#2E5D2C] dark:text-[#C7E9A5] inline-flex items-center gap-1.5 hover:bg-[#DCEFD0] dark:hover:bg-[#234A22] transition-colors"

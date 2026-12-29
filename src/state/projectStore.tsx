@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type {
   AnalysisMode,
   AnalysisResult,
@@ -1682,7 +1682,7 @@ function reducer(state: ProjectState, action: Action): ProjectState {
     case 'SET_PENDING_RECOVERY_DRAFT':
       return { ...state, pendingRecoveryDraft: action.meta };
     case 'SET_LAST_SAVED_DRAFT':
-      return { ...state, lastSavedDraftInfo: action.meta };
+      return { ...state, lastSavedDraftInfo: action.meta, hasUnsavedChanges: false };
     case 'SET_STORAGE_ERROR':
       return { ...state, storageStatusError: action.message };
     case 'HYDRATE_SAVED_DRAFT': {
@@ -1774,6 +1774,36 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     model: null,
   });
 
+  // Sequence counters and in-flight locks prevent duplicate clicks and stale async responses
+  const analysisSeqRef = useRef(0);
+  const replySeqRef = useRef(0);
+  const scopeSeqRef = useRef(0);
+  const analysisInFlightRef = useRef(false);
+  const replyInFlightRef = useRef(false);
+  const scopeInFlightRef = useRef(false);
+  const saveInFlightRef = useRef(false);
+
+  // Invalidate any in-flight async responses whenever the active project changes (reset, hydrate, new analysis)
+  useEffect(() => {
+    analysisSeqRef.current += 1;
+    replySeqRef.current += 1;
+    scopeSeqRef.current += 1;
+    analysisInFlightRef.current = false;
+    replyInFlightRef.current = false;
+    scopeInFlightRef.current = false;
+  }, [state.projectId]);
+
+  // Warn before accidentally unloading unsaved edits when opt-in local recovery is off
+  useEffect(() => {
+    if (!state.hasActiveAnalysis || !state.hasUnsavedChanges || state.recoveryEnabled) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [state.hasActiveAnalysis, state.hasUnsavedChanges, state.recoveryEnabled]);
+
   useEffect(() => {
     const controller = new AbortController();
     void fetchBackendHealth(controller.signal).then((health) => {
@@ -1829,6 +1859,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const runLocalAnalysis = useCallback((text: string) => {
+    analysisSeqRef.current += 1;
+    analysisInFlightRef.current = false;
     const result = analyseLocal(text);
     dispatch({
       type: 'ANALYSIS_COMPLETE',
@@ -1840,11 +1872,16 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
 
   const runRemoteAnalysis = useCallback(
     async (text: string, sendRedacted: boolean): Promise<boolean> => {
+      if (analysisInFlightRef.current) return false;
+      analysisInFlightRef.current = true;
+      const seq = ++analysisSeqRef.current;
+
       dispatch({ type: 'ANALYSIS_START', stage: 2 });
       const outgoing = sendRedacted ? applyRedaction(text, state.privacyOptions).redacted : text;
 
       try {
         const result = await analyzeRemote(outgoing);
+        if (seq !== analysisSeqRef.current) return false;
         // When sent redacted, evidence offsets match `outgoing`, so store the exact analysed text
         // as originalMessage so span highlighting invariants always hold strictly.
         dispatch({
@@ -1855,12 +1892,17 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         });
         return true;
       } catch (err) {
+        if (seq !== analysisSeqRef.current) return false;
         const msg =
           err instanceof RemoteAnalysisError
             ? err.message
             : 'Unable to complete Gemini AI analysis. Your request is preserved—you can continue with Local Analysis.';
         dispatch({ type: 'ANALYSIS_ERROR', message: msg });
         return false;
+      } finally {
+        if (seq === analysisSeqRef.current) {
+          analysisInFlightRef.current = false;
+        }
       }
     },
     [state.privacyOptions]
@@ -1881,6 +1923,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      replySeqRef.current += 1;
+      replyInFlightRef.current = false;
       const replyId = makeReplyId();
       const result = analyseReplyLocal({
         projectId: state.projectId,
@@ -1918,6 +1962,10 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       sendRedacted: boolean,
       forceReanalyze = false
     ): Promise<{ ok: boolean; duplicateOf?: ClientReplyRecord; error?: string }> => {
+      if (replyInFlightRef.current) {
+        return { ok: false, error: 'A reply validation is already in progress.' };
+      }
+
       const check = validateReplyInput(replyText);
       if (!check.ok) {
         dispatch({ type: 'REPLY_ANALYSIS_ERROR', message: check.error });
@@ -1931,6 +1979,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      replyInFlightRef.current = true;
+      const seq = ++replySeqRef.current;
       dispatch({ type: 'REPLY_ANALYSIS_START' });
 
       // Mask BOTH the outgoing client reply AND previously stored project context before leaving the browser
@@ -1965,6 +2015,9 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
           questions: outgoingQuestions,
           findings: outgoingFindings,
         });
+        if (seq !== replySeqRef.current) {
+          return { ok: false, error: 'Superseded by a newer analysis.' };
+        }
 
         const replyId = makeReplyId();
         const proposals: ReplyProposal[] = res.proposals.map((p, idx) => {
@@ -2037,12 +2090,19 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         dispatch({ type: 'ADD_REPLY_ANALYSIS', record, proposals, clearDraft: false });
         return { ok: true };
       } catch (err) {
+        if (seq !== replySeqRef.current) {
+          return { ok: false, error: 'Superseded by a newer analysis.' };
+        }
         const msg =
           err instanceof RemoteAnalysisError
             ? err.message
             : 'Unable to validate this reply with Gemini AI. Your reply is preserved—you can continue with Local Reply Analysis.';
         dispatch({ type: 'REPLY_ANALYSIS_ERROR', message: msg });
         return { ok: false, error: msg };
+      } finally {
+        if (seq === replySeqRef.current) {
+          replyInFlightRef.current = false;
+        }
       }
     },
     [state.clientReplies, state.projectId, state.domain, state.findings, state.privacyOptions, orderedQuestions, dependencyGraph]
@@ -2107,17 +2167,23 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   }, [showToast]);
 
   const saveDraftNow = useCallback(async (): Promise<boolean> => {
-    const res = await saveProjectDraft(buildDraftPayload());
-    if (res.ok) {
-      dispatch({ type: 'SET_LAST_SAVED_DRAFT', meta: res.data });
-      dispatch({ type: 'SET_PENDING_RECOVERY_DRAFT', meta: null });
-      dispatch({ type: 'SET_STORAGE_ERROR', message: null });
-      showToast('Project draft saved locally in your browser');
-      return true;
+    if (saveInFlightRef.current) return false;
+    saveInFlightRef.current = true;
+    try {
+      const res = await saveProjectDraft(buildDraftPayload());
+      if (res.ok) {
+        dispatch({ type: 'SET_LAST_SAVED_DRAFT', meta: res.data });
+        dispatch({ type: 'SET_PENDING_RECOVERY_DRAFT', meta: null });
+        dispatch({ type: 'SET_STORAGE_ERROR', message: null });
+        showToast('Project draft saved locally in your browser');
+        return true;
+      }
+      dispatch({ type: 'SET_STORAGE_ERROR', message: res.message });
+      showToast(res.message, 'warning');
+      return false;
+    } finally {
+      saveInFlightRef.current = false;
     }
-    dispatch({ type: 'SET_STORAGE_ERROR', message: res.message });
-    showToast(res.message, 'warning');
-    return false;
   }, [buildDraftPayload, showToast]);
 
   const restorePendingDraft = useCallback(async (): Promise<boolean> => {
@@ -2176,6 +2242,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      scopeSeqRef.current += 1;
+      scopeInFlightRef.current = false;
       const reqId = makeScopeReqId();
       const result = compareScopeLocal({
         projectId: state.projectId,
@@ -2215,6 +2283,10 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       sendRedacted: boolean,
       forceRecompare = false
     ): Promise<{ ok: boolean; duplicateOf?: ScopeChangeRequestRecord; error?: string }> => {
+      if (scopeInFlightRef.current) {
+        return { ok: false, error: 'A scope comparison is already in progress.' };
+      }
+
       const baseline = state.approvedBaselines.find((b) => b.id === state.activeBaselineId) ?? null;
       if (!baseline) {
         const msg = 'Approve and freeze a scope baseline before comparing changes.';
@@ -2235,6 +2307,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      scopeInFlightRef.current = true;
+      const seq = ++scopeSeqRef.current;
       dispatch({ type: 'SCOPE_COMPARE_START' });
 
       // Mask BOTH the existing approved baseline context AND the new change request before leaving the browser
@@ -2260,6 +2334,9 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
           baselineVersionNumber: baseline.versionNumber ?? 1,
           baselineFindings: outgoingFindings,
         });
+        if (seq !== scopeSeqRef.current) {
+          return { ok: false, error: 'Superseded by a newer comparison.' };
+        }
 
         const reqId = makeScopeReqId();
         const baselineFindingIdsMatched = new Set<string>();
@@ -2277,6 +2354,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
               c.flags.includes('requires_clarification') ||
               c.flags.includes('unclear') ||
               c.flags.includes('conditional') ||
+              c.flags.includes('future') ||
               c.flags.includes('conflicting') ||
               c.flags.includes('exclusion_reversal')
                 ? 'needs_clarification'
@@ -2389,12 +2467,19 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
         dispatch({ type: 'ADD_SCOPE_COMPARISON', request, changes: aiChanges, clearDraft: false });
         return { ok: true };
       } catch (err) {
+        if (seq !== scopeSeqRef.current) {
+          return { ok: false, error: 'Superseded by a newer comparison.' };
+        }
         const msg =
           err instanceof RemoteAnalysisError
             ? err.message
             : 'Unable to compare scope with Gemini AI. Your message is preserved—you can continue with Local Scope Comparison.';
         dispatch({ type: 'SCOPE_COMPARE_ERROR', message: msg });
         return { ok: false, error: msg };
+      } finally {
+        if (seq === scopeSeqRef.current) {
+          scopeInFlightRef.current = false;
+        }
       }
     },
     [state.approvedBaselines, state.activeBaselineId, state.scopeChangeRequests, state.projectId, state.privacyOptions]

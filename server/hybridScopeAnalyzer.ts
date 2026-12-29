@@ -2,11 +2,10 @@ import type { ApprovedScopeSnapshot, Finding, ScopeChangeFlag, ScopeChangeType }
 import type { ValidatedCompareScopeRequest, ValidatedCompareScopeResponse } from '../src/lib/schema.ts';
 import { compareScopeLocal } from '../src/lib/scopeComparison.ts';
 import { normalizeScopeText, verifyScopeEvidenceSpan } from '../src/lib/scopeValidation.ts';
-import { classifyClauseIntent } from '../src/lib/semantics.ts';
+import { classifyClauseIntent, isDeferredOrFutureClause } from '../src/lib/semantics.ts';
 import { GEMINI_MODEL, type GeminiRawScopeComparison } from './geminiClient.ts';
 
 const CONDITIONAL_TEXT_RE = /\b(if\s+(?:possible|needed|necessary|we\s+can|budget\s+(?:allows|permits)|time\s+(?:allows|permits)|cost\s+is|price\s+is|it\s+costs|under\s+[₹$£€]|less\s+than|below|within\s+budget|affordable)|depending\s+on|subject\s+to|provided\s+that|only\s+if)\b/i;
-const FUTURE_TEXT_RE = /\b(maybe\s+(?:later|in\s+the\s+future|next\s+phase|next\s+year)|later\s+on|next\s+year|phase\s*2|phase\s*two|version\s*2|v2\b|next\s+phase|next\s+release|future\s+(?:enhancement|phase|update|release)|eventually|down\s+the\s+road|in\s+the\s+future)\b/i;
 const SPECIFIC_PAYMENT_RE = /\b(razorpay|stripe|paypal|upi)\b/i;
 const GENERIC_PAYMENT_RE = /^(?:online\s+payments?|payment\s+gateway|payments?)$/i;
 
@@ -123,7 +122,12 @@ export function runHybridScopeComparison(
     let targetCategory = targetFinding?.category ?? g.targetCategory;
     let isExclusionReversal = g.isExclusionReversal;
     let isConditional = g.isConditional || quoteIntent.isConditional || CONDITIONAL_TEXT_RE.test(joinedQuotes);
-    let isFuture = g.isFuture || quoteIntent.isFuture || FUTURE_TEXT_RE.test(joinedQuotes);
+    const hasDeferredWording = quoteIntent.isFuture || isDeferredOrFutureClause(joinedQuotes);
+    // Do NOT allow deadline/near-term phrases ("no later than Friday", "later today") to be marked future scope
+    let isFuture =
+      quoteIntent.isScheduledTiming && !hasDeferredWording
+        ? false
+        : (g.isFuture || hasDeferredWording);
     const isConflict = g.isConflict || flags.has('conflicting');
 
     // Enforce contextual negation / retention guardrails on Gemini outputs
@@ -194,7 +198,7 @@ export function runHybridScopeComparison(
         proposedScope = 'future';
       }
     }
-    // Explicit "now" without conditional/future/negation must not be downgraded to optional
+    // Explicit "now" or scheduled deadline timing without conditional/future/negation must not be downgraded to optional/future
     if (
       !isConflict &&
       !isConditional &&
@@ -202,7 +206,7 @@ export function runHybridScopeComparison(
       !quoteIntent.isNegatedAdd &&
       quoteIntent.isExplicitNow &&
       changeType === 'ADDED' &&
-      proposedScope === 'optional'
+      (proposedScope === 'optional' || proposedScope === 'future')
     ) {
       proposedScope = 'included';
       proposedStatus = 'confirmed';

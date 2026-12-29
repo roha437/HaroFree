@@ -17,7 +17,9 @@ import {
   extractMonetaryMentions,
   formatCurrencyAmount,
   formatGalleryLabel,
+  isDeferredOrFutureClause,
   selectProjectBudgetMentions,
+  splitSemanticClauses,
 } from './semantics.ts';
 
 const WORD_NUMBERS: Record<string, number> = {
@@ -128,8 +130,8 @@ function isNegated(clause: string): boolean {
 }
 
 function isOptionalOrFuture(clause: string): boolean {
-  if (classifyClauseIntent(clause).isFuture) return true;
-  return /\b(maybe|might|possibly|perhaps|later|future|phase\s*2|v2|version\s*2|eventually|nice\s+to\s+have|if\s+budget\s+(?:allows|permits)|down\s+the\s+road|could\s+add|optional|someday|not\s+right\s+now|next\s+year)\b/i.test(
+  if (isDeferredOrFutureClause(clause)) return true;
+  return /\b(maybe|might|possibly|perhaps|nice\s+to\s+have|if\s+budget\s+(?:allows|permits)|optional)\b/i.test(
     clause
   );
 }
@@ -1457,29 +1459,15 @@ export function analyseLocal(originalText: string): AnalysisResult {
 }
 
 function splitSubClauses(clause: string, baseOffset: number): ClauseSpan[] {
-  const result: ClauseSpan[] = [];
-  const re = /,\s*(?:but|however|yet)\b|\b(?:but|however|yet)\b/gi;
-  let last = 0;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(clause)) !== null) {
-    const end = m.index;
-    if (end > last) {
-      result.push({
-        text: clause.slice(last, end),
-        start: baseOffset + last,
-        end: baseOffset + end,
-      });
-    }
-    last = m.index;
+  const split = splitSemanticClauses(clause);
+  if (split.length > 0) {
+    return split.map((s) => ({
+      text: s.text,
+      start: baseOffset + s.start,
+      end: baseOffset + s.end,
+    }));
   }
-  if (last < clause.length) {
-    result.push({
-      text: clause.slice(last),
-      start: baseOffset + last,
-      end: baseOffset + clause.length,
-    });
-  }
-  return result.length ? result : [{ text: clause, start: baseOffset, end: baseOffset + clause.length }];
+  return [{ text: clause, start: baseOffset, end: baseOffset + clause.length }];
 }
 
 function getClauseSpan(text: string, index: number): EvidenceSpan {

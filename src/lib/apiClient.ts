@@ -11,7 +11,7 @@ import {
   verifyEvidenceSpans,
 } from './schema';
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
+const API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
 
 export function isRemoteApiConfigured(): boolean {
   // Same-origin Express backend (/api/v1/analyze) is available by default
@@ -138,7 +138,7 @@ export async function analyzeRemote(
       signal.addEventListener('abort', onExternalAbort, { once: true });
     }
 
-    const timer = window.setTimeout(() => controller.abort('timeout'), timeoutMs);
+    const timer = globalThis.setTimeout(() => controller.abort('timeout'), timeoutMs);
 
     try {
       const res = await fetch(getRemoteAnalyzeEndpoint(), {
@@ -241,7 +241,7 @@ export async function analyzeRemote(
         'Unable to reach the analysis service. Your request is preserved—you can continue with Local Analysis.'
       );
     } finally {
-      window.clearTimeout(timer);
+      globalThis.clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', onExternalAbort);
     }
   };
@@ -301,7 +301,7 @@ export async function analyzeReplyRemote(
       signal.addEventListener('abort', onExternalAbort, { once: true });
     }
 
-    const timer = window.setTimeout(() => controller.abort('timeout'), timeoutMs);
+    const timer = globalThis.setTimeout(() => controller.abort('timeout'), timeoutMs);
 
     try {
       const res = await fetch(getRemoteAnalyzeReplyEndpoint(), {
@@ -390,7 +390,7 @@ export async function analyzeReplyRemote(
         'Unable to reach the reply validation service. Your reply is preserved—you can continue with Local Reply Analysis.'
       );
     } finally {
-      window.clearTimeout(timer);
+      globalThis.clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', onExternalAbort);
     }
   };
@@ -436,11 +436,11 @@ export async function compareScopeRemote(
 
   const execute = async (): Promise<ValidatedCompareScopeResponse> => {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
     const onExternalAbort = () => controller.abort();
     if (signal) {
       if (signal.aborted) {
-        window.clearTimeout(timer);
+        globalThis.clearTimeout(timer);
         throw new RemoteAnalysisError('aborted', 'Scope comparison cancelled.');
       }
       signal.addEventListener('abort', onExternalAbort, { once: true });
@@ -526,7 +526,7 @@ export async function compareScopeRemote(
         'Unable to reach the scope comparison service. Your message is preserved—you can continue with Local Scope Comparison.'
       );
     } finally {
-      window.clearTimeout(timer);
+      globalThis.clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', onExternalAbort);
     }
   };

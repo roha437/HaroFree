@@ -30,6 +30,8 @@ export interface ClauseIntent {
   isConditional: boolean;
   isFuture: boolean;
   isExplicitNow: boolean;
+  isScheduledTiming: boolean;
+  scheduledTimingLabel?: string;
   isCorrection: boolean;
   isVague: boolean;
   isAmbiguousChoice: boolean;
@@ -102,11 +104,61 @@ const ADD_AFFIRM_RE =
 const CONDITIONAL_SEMANTIC_RE =
   /\b(?:if\s+(?:possible|needed|necessary|we\s+can|budget\s+(?:allows|permits)|time\s+(?:allows|permits)|cost\s+is|price\s+is|it\s+costs|it\s+stays|it['’]?s\s+under|under\s+[₹$£€]|less\s+than|below|within\s+budget|affordable)|depending\s+on|subject\s+to|provided\s+that|assuming\s+that|only\s+if|as\s+long\s+as|would\s+like\s+if|when\s+budget\s+(?:allows|permits)|if\s+affordable)\b/i;
 
-const FUTURE_SEMANTIC_RE =
-  /\b(?:maybe\s+(?:later|in\s+the\s+future|next\s+phase|next\s+year|we\s+can\s+add)|later\s+on|next\s+year|phase\s*2|phase\s*two|version\s*2|v2\b|next\s+phase|next\s+release|next\s+version|future\s+(?:enhancement|phase|update|version|scope|release)|eventually|down\s+the\s+road|down\s+the\s+line|someday|not\s+(?:right\s+)?now[^.!?;\n]*\b(?:later|future|next\s+year|next\s+phase)\b|could\s+add\s+later|might\s+add(?:\s+later)?|nice\s+to\s+have\s+later|for\s+a\s+(?:future|later)\s+(?:release|phase)|keep\s+in\s+mind\s+for\s+later|in\s+the\s+future)\b/i;
+const DEADLINE_OR_NEAR_TERM_RE =
+  /\b(?:no\s+later\s+than|not\s+later\s+than)\s+(?:this\s+|next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|today|tonight|eod|end\s+of\s+(?:day|the\s+day|week|the\s+week|month|the\s+month)|\d{1,2}(?:st|nd|rd|th)?(?:\s+[a-z]+)?|[a-z]+\s+\d{1,2}(?:st|nd|rd|th)?|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)|\blater\s+(?:today|tonight|this\s+(?:morning|afternoon|evening)|tomorrow)\b/gi;
+
+const FUTURE_DEFERRED_RE =
+  /\b(?:later|later\s+on|for\s+later|save\s+(?:it\s+|this\s+)?for\s+later|leave\s+(?:it\s+|that\s+|this\s+|the\s+[a-z0-9\s-]{1,28}\s+)?(?:for\s+later|until\s+(?:later|after\s+(?:launch|release)|phase\s*2|next\s+phase)|till\s+later)|keep\s+(?:it\s+)?in\s+mind\s+for\s+later|put\s+off|defer(?:red|ring)?|postpone(?:d|ing)?|hold\s+off(?:\s+on)?|can\s+wait|could\s+wait|will\s+wait|may\s+wait|wait\s+(?:until|till)\s+(?:later|after\s+launch|next\s+phase|phase\s*2)|after\s+(?:the\s+)?(?:launch|release|go[- ]?live|mvp|phase\s*1|initial\s+launch|deployment)|post[- ]?(?:launch|release|mvp)|next\s+year|phase\s*(?:2|two|3|three)|version\s*(?:2|two|3|three)|v[23]\b|next\s+(?:phase|release|version|iteration|update)|future\s+(?:enhancement|phase|update|version|scope|release|addition|plan)|eventually|down\s+the\s+road|down\s+the\s+line|someday|not\s+(?:right\s+)?now|maybe\s+(?:later|in\s+the\s+future|next\s+phase|next\s+year|we\s+can\s+add|add)|could\s+add\s+later|might\s+add|nice\s+to\s+have(?:\s+later)?|for\s+a\s+(?:future|later)\s+(?:release|phase|version)|in\s+the\s+future)\b/i;
 
 const EXPLICIT_NOW_RE =
-  /\b(?:(?<!not\s)(?<!for\s)(?<!right\s)now|right\s+now(?!\s*,?\s*(?:maybe|later))|immediately|today|this\s+phase|in\s+this\s+release|active\s+scope|current\s+scope)\b/i;
+  /\b(?:(?<!not\s)(?<!for\s)(?<!right\s)now|right\s+now(?!\s*,?\s*(?:maybe|later))|immediately|today(?!\s*[.,]?\s*later)|this\s+phase|in\s+this\s+release|in\s+phase\s*1|active\s+scope|current\s+scope)\b/i;
+
+/**
+ * Extracts a deadline or near-term scheduled expression such as
+ * "no later than Friday" or "later today" without confusing it with future scope.
+ */
+export function extractDeadlinePhrase(text: string): string | null {
+  DEADLINE_OR_NEAR_TERM_RE.lastIndex = 0;
+  const m = DEADLINE_OR_NEAR_TERM_RE.exec(text);
+  return m ? m[0].trim() : null;
+}
+
+/**
+ * True when the clause contains a deadline / near-term scheduling phrase
+ * (e.g., "no later than Friday", "later today") rather than deferred future scope.
+ */
+export function isScheduledDeadlinePhrase(text: string): boolean {
+  DEADLINE_OR_NEAR_TERM_RE.lastIndex = 0;
+  return DEADLINE_OR_NEAR_TERM_RE.test(text);
+}
+
+/**
+ * Context-sensitive detector for deferred / future / optional-later scope.
+ * Masks deadline phrases ("no later than Friday") and near-term times
+ * ("later today") BEFORE testing for deferral markers so they are never
+ * falsely pushed to future scope.
+ */
+export function isDeferredOrFutureClause(text: string): boolean {
+  if (!text) return false;
+  // Mask deadline & near-term expressions so their embedded word "later" cannot misfire
+  const masked = text.replace(DEADLINE_OR_NEAR_TERM_RE, ' ');
+  return FUTURE_DEFERRED_RE.test(masked);
+}
+
+/**
+ * Checks whether a text fragment signals active/immediate timing ("now", "this phase", "today").
+ */
+function hasActiveTemporalMarker(text: string): boolean {
+  const masked = text.replace(/\bnot\s+(?:right\s+)?now\b/gi, ' ');
+  return EXPLICIT_NOW_RE.test(masked);
+}
+
+/**
+ * Checks whether a text fragment signals deferred/future timing ("later", "next phase", "after launch", "can wait").
+ */
+function hasFutureTemporalMarker(text: string): boolean {
+  return isDeferredOrFutureClause(text);
+}
 
 const CORRECTION_SEMANTIC_RE =
   /\b(?:actually|correction|scratch\s+that|never\s*mind|on\s+second\s+thought|i\s+mean|sorry,?\s+(?:actually|keep|don['’]?t|do\s+not|we\s+want|we\s+need))\b/i;
@@ -258,15 +310,27 @@ function splitCompoundActions(clause: SemanticClause): SemanticClause[] {
       continue;
     }
 
-    if (CLAUSE_ACTION_START_RE.test(rightText)) {
+    // Split on opposing temporal scope within compound clauses:
+    // e.g. "Add a chatbot now and a mobile app later"
+    //   or "Add a mobile app in the next phase and a chatbot now"
+    // Never split "Add a chatbot later, not now" (both sides are deferred/future).
+    const leftActive = hasActiveTemporalMarker(leftText);
+    const rightActive = hasActiveTemporalMarker(rightText);
+    const leftFuture = hasFutureTemporalMarker(leftText);
+    const rightFuture = hasFutureTemporalMarker(rightText);
+    const isOpposingTemporal =
+      (leftActive && !leftFuture && rightFuture && !rightActive) ||
+      (leftFuture && !leftActive && rightActive && !rightFuture);
+
+    if (CLAUSE_ACTION_START_RE.test(rightText) || isOpposingTemporal) {
       // Guard: keep "add a chatbot and make it cost less" or "increase budget to X and add a chatbot only if..."
-      // ONLY split when left side has its own verb/intent or negation OR when separator includes a comma
+      // ONLY split when left side has its own verb/intent or negation OR when separator includes a comma OR opposing temporal markers
       const hasComma = m[0].includes(',');
       const leftHasVerb =
         /\b(?:add|remove|delete|drop|exclude|keep|retain|leave|change|increase|reduce|decrease|raise|lower|replace|include|integrate|implement|enable|disable|build|create|need|want|don['’]?t|do\s+not|never|no\s+(?:online|admin|blog|gallery|chatbot|payments?|login)|without|avoid|skip|omit|pages?)\b/i.test(
           leftText
         );
-      if (hasComma || leftHasVerb) {
+      if (isOpposingTemporal || hasComma || leftHasVerb) {
         const lIdx = clause.text.indexOf(leftText);
         const rIdx = clause.text.indexOf(rightText, rightStartRel);
         const leftClause: SemanticClause = {
@@ -296,13 +360,19 @@ export function classifyClauseIntent(clauseText: string): ClauseIntent {
   const isCorrection = CORRECTION_SEMANTIC_RE.test(text);
   const isAmbiguousChoice = AMBIGUOUS_CHOICE_RE.test(text);
   const isConditional = CONDITIONAL_SEMANTIC_RE.test(text);
-  const isFuture = FUTURE_SEMANTIC_RE.test(text);
-  const isExplicitNow = EXPLICIT_NOW_RE.test(text) && !isFuture;
+  const scheduledTimingLabel = extractDeadlinePhrase(text) ?? undefined;
+  const isScheduledTiming = Boolean(scheduledTimingLabel);
+  const isFuture = isDeferredOrFutureClause(text);
+  const isExplicitNow =
+    !isFuture &&
+    (hasActiveTemporalMarker(text) || isScheduledTiming);
   const isVague = VAGUE_SEMANTIC_RE.test(text);
 
   const isNegatedRemove = NEGATED_REMOVE_RE.test(text);
   const isNegatedBudgetChange = NEGATED_BUDGET_RE.test(text);
-  const isRetain = RETAIN_RE.test(text) || isNegatedBudgetChange || isNegatedRemove;
+  // "leave the mobile app for later" is deferred/future, NOT retention of active baseline scope
+  const isRetain =
+    ((RETAIN_RE.test(text) && !isFuture) || isNegatedBudgetChange || isNegatedRemove);
 
   // Negated addition check (explicitly excluding "do not remove" / "do not change" / "do not increase")
   const hasExplicitNegAdd =
@@ -364,6 +434,8 @@ export function classifyClauseIntent(clauseText: string): ClauseIntent {
     isConditional,
     isFuture,
     isExplicitNow,
+    isScheduledTiming,
+    scheduledTimingLabel,
     isCorrection,
     isVague,
     isAmbiguousChoice,

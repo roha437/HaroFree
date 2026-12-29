@@ -121,7 +121,7 @@ export function ReviewPage() {
     <AppShell pageTitle={state.projectTitle}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 md:py-7">
         {/* Header Row */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 mb-5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               {editingTitle ? (
@@ -181,7 +181,7 @@ export function ReviewPage() {
             </p>
           </div>
 
-          <div className="hidden md:flex items-center gap-2.5 shrink-0">
+          <div className="hidden md:flex flex-wrap items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setConfirmNewOpen(true)}
@@ -418,9 +418,9 @@ export function ReviewPage() {
           </div>
 
           {/* Right Findings Column */}
-          <div className={`lg:col-span-7 space-y-4 ${mobileTab === 'source' ? 'hidden lg:block' : 'block'}`}>
+          <div className={`lg:col-span-7 min-w-0 space-y-4 ${mobileTab === 'source' ? 'hidden lg:block' : 'block'}`}>
             {/* Filter Tabs */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 max-w-full">
               {[
                 { key: 'all' as FilterTab, label: `All (${activeFindings.length})` },
                 { key: 'confirmed' as FilterTab, label: `Confirmed (${metrics.confirmed})` },
@@ -558,11 +558,11 @@ export function ReviewPage() {
             )}
 
             {/* Desktop Next-Step Bar */}
-            <div className="hidden md:flex items-center justify-between gap-4 rounded-xl border border-[#DCE8D0] dark:border-[#2C4D2A] bg-white dark:bg-[#142613] p-4">
-              <span className="text-xs text-[#556E52] dark:text-[#C7E9A5]">
+            <div className="hidden md:flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE8D0] dark:border-[#2C4D2A] bg-white dark:bg-[#142613] p-4">
+              <span className="text-xs text-[#556E52] dark:text-[#C7E9A5] min-w-0">
                 Next step: inspect conflicts, ask client questions, or edit your project brief.
               </span>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => navigate('/evidence')}
