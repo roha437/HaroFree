@@ -242,9 +242,17 @@ export function createApprovedScopeBaseline(params: {
     .map(deepCloneFinding);
 
   const responsibilities = clonedFindings
-    .filter((f) => f.scope === 'included' && f.status === 'confirmed' && f.kind === 'responsibility')
+    .filter(
+      (f) =>
+        f.scope === 'included' &&
+        f.status === 'confirmed' &&
+        f.kind === 'responsibility' &&
+        (f.owner === 'Client' || f.owner === 'Developer') &&
+        f.ownerSource !== 'unassigned' &&
+        f.ownerSource !== 'suggested'
+    )
     .map((f) => ({
-      party: (f.owner === 'Client' ? 'Client' : 'Developer') as 'Client' | 'Developer',
+      party: f.owner as 'Client' | 'Developer',
       item: `${f.title}: ${f.value}`,
       findingId: f.id,
     }));

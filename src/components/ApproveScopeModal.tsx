@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Lock, ShieldAlert } from 'lucide-react';
 import { Modal } from './ConfirmModal';
 import { evaluateBaselineFreezeReadiness } from '../lib/scopeValidation';
+import { getOwnerSource } from '../lib/analyzer';
 import type { ApprovalSource, ConflictGroup, Finding, TaskItem } from '../types/harofree';
 
 interface ApproveScopeModalProps {
@@ -40,7 +41,10 @@ export function ApproveScopeModal({
   );
   const exclusions = useMemo(() => findings.filter((f) => f.scope === 'excluded'), [findings]);
   const responsibilities = useMemo(
-    () => confirmed.filter((f) => f.kind === 'responsibility'),
+    () =>
+      confirmed.filter(
+        (f) => f.kind === 'responsibility' && getOwnerSource(f) === 'explicit'
+      ),
     [confirmed]
   );
   const budgetItem = useMemo(

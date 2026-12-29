@@ -1197,6 +1197,7 @@ export function buildDependencyGraph(input: BuildDependencyGraphInput): Dependen
       taskId: task.id,
       taskTitle: task.title,
       owner: task.owner,
+      ownerSource: task.ownerSource,
       completed: task.completed,
       state: isBlocked ? 'blocked' : 'ready',
       blockerIds,

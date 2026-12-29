@@ -4,6 +4,8 @@ export type FindingScope = 'included' | 'excluded' | 'optional' | 'future';
 
 export type TaskOwner = 'Developer' | 'Client' | 'Unassigned';
 
+export type OwnerSource = 'explicit' | 'suggested' | 'unassigned';
+
 export type QuestionPriority = 'high' | 'medium' | 'low';
 
 export type AnalysisMode = 'local' | 'ai';
@@ -60,6 +62,8 @@ export interface Finding {
   conflictGroup?: string;
   /** Role when finding represents an explicit responsibility or deliverable */
   owner?: TaskOwner;
+  /** Distinguishes explicitly confirmed ownership from suggested or unassigned ownership */
+  ownerSource?: OwnerSource;
   /** Distinguishes deliverables from constraints/context/questions */
   kind: 'deliverable' | 'feature' | 'constraint' | 'responsibility' | 'design' | 'timeline' | 'acceptance' | 'context' | 'infrastructure' | 'page_count' | 'page_list';
   /** True if user manually added or overrode the finding */
@@ -78,6 +82,7 @@ export interface TaskItem {
   id: string;
   title: string;
   owner: TaskOwner;
+  ownerSource?: OwnerSource;
   completed: boolean;
   sourceFindingId?: string;
   evidenceQuote?: string;
@@ -281,6 +286,7 @@ export interface TaskDependencyStatus {
   taskId: string;
   taskTitle: string;
   owner: TaskOwner;
+  ownerSource?: OwnerSource;
   completed: boolean;
   state: 'ready' | 'blocked';
   blockerIds: string[];

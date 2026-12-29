@@ -8,6 +8,7 @@ import {
   Eye,
   FileText,
   GitCompare,
+  HelpCircle,
   MessageSquareMore,
   MessageSquareReply,
   Network,
@@ -22,6 +23,7 @@ import { HighlightedSource } from '../components/HighlightedSource';
 import { StatusBadge, findingToBadgeKind } from '../components/StatusBadge';
 import { ConfirmModal, Modal } from '../components/ConfirmModal';
 import { useProject } from '../state/projectStore';
+import { formatOwnerLabel, getOwnerSource } from '../lib/analyzer';
 import type { Finding, FindingScope, FindingStatus } from '../types/harofree';
 
 type FilterTab = 'all' | 'confirmed' | 'unclear' | 'missing' | 'conflicts';
@@ -39,6 +41,7 @@ export function ReviewPage() {
   const [editStatus, setEditStatus] = useState<FindingStatus>('confirmed');
   const [editScope, setEditScope] = useState<FindingScope>('included');
   const [confirmNewOpen, setConfirmNewOpen] = useState(false);
+  const [scoreDetailsOpen, setScoreDetailsOpen] = useState(false);
 
   const unresolvedConflicts = conflictGroups.filter((c) => !c.resolved);
 
@@ -235,6 +238,33 @@ export function ReviewPage() {
               {missingPct > 0 && <div style={{ width: `${missingPct}%` }} className="h-full bg-[#B91C1C] dark:bg-[#FCA5A5]" />}
             </div>
             <p className="text-xs text-[#556E52] dark:text-[#C7E9A5] mt-2">{metrics.displayLabel}</p>
+            <button
+              type="button"
+              onClick={() => setScoreDetailsOpen((v) => !v)}
+              aria-expanded={scoreDetailsOpen}
+              className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-[#2E5D2C] dark:text-[#8FCF6A] hover:underline"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+              {scoreDetailsOpen ? 'Hide how this score is calculated' : 'How is this score calculated?'}
+            </button>
+            {scoreDetailsOpen && (
+              <div className="mt-2.5 rounded-lg border border-[#DCE8D0] dark:border-[#2C4D2A] bg-[#F8FBF4] dark:bg-[#0C170C] p-3 text-[11px] text-[#3D573B] dark:text-[#C7E9A5] space-y-1.5 leading-relaxed">
+                <p>
+                  <strong className="text-[#1B3B1A] dark:text-[#F3FBE6]">Formula:</strong>{' '}
+                  {metrics.totalDecisions > 0
+                    ? `${metrics.confirmed} confirmed ÷ ${metrics.totalDecisions} active decisions = ${metrics.percent}%`
+                    : 'No active decisions yet'}
+                </p>
+                <p>
+                  Breakdown: {metrics.confirmed} confirmed · {metrics.unclear} unclear · {metrics.missing} missing · {metrics.conflicts} conflicting.
+                  {(metrics.excluded > 0 || metrics.optionalFuture > 0) &&
+                    ` (${metrics.excluded} excluded and ${metrics.optionalFuture} optional/future items are kept out of this score.)`}
+                </p>
+                <p className="text-[#556E52] dark:text-[#C7E9A5]/90">
+                  Measures requirement completeness only — not AI accuracy or implementation progress. Deliverable checklist completion is tracked separately on the Deliverables page.
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="lg:col-span-7 grid grid-cols-3 gap-2.5 sm:gap-3.5">
@@ -498,6 +528,14 @@ export function ReviewPage() {
                       <p className="text-sm font-medium text-[#1B3B1A] dark:text-[#F3FBE6] mb-1.5">
                         Value: <span className="font-normal">{f.value}</span>
                       </p>
+                      {(f.kind === 'deliverable' || f.kind === 'feature' || f.kind === 'responsibility' || f.kind === 'page_count' || f.kind === 'page_list') && (
+                        <p className="text-[11px] text-[#556E52] dark:text-[#C7E9A5] mb-2">
+                          Ownership:{' '}
+                          <span className="font-medium text-[#1B3B1A] dark:text-[#F3FBE6]">
+                            {formatOwnerLabel(f.owner ?? 'Unassigned', getOwnerSource(f))}
+                          </span>
+                        </p>
+                      )}
 
                       {f.evidence.length > 0 ? (
                         <div className="mb-2.5 px-3 py-1.5 rounded-lg bg-[#F3FBE6] dark:bg-[#1B3B1A] border border-[#DCE8D0] dark:border-[#2C4D2A] text-xs font-mono text-[#2E5D2C] dark:text-[#C7E9A5] break-words">

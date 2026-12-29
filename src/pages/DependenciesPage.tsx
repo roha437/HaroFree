@@ -20,6 +20,7 @@ import { DependencyMap } from '../components/DependencyMap';
 import { DecisionImpactCard } from '../components/DecisionImpactCard';
 import { Modal } from '../components/ConfirmModal';
 import { StatusBadge } from '../components/StatusBadge';
+import { formatOwnerLabel } from '../lib/analyzer';
 import type { ConflictGroup } from '../types/harofree';
 
 type DependencyFilter = 'all' | 'blocked' | 'ready' | 'decisions' | 'potential' | 'resolved';
@@ -384,7 +385,7 @@ export function DependenciesPage() {
                 <div>
                   <h3 className="text-sm font-semibold text-[#1B3B1A] dark:text-[#F3FBE6]">{selectedTask.taskTitle}</h3>
                   <p className="text-xs text-[#556E52] dark:text-[#8FCF6A] mt-0.5">
-                    {selectedTask.owner} task · {selectedTask.state === 'blocked' ? `Blocked by ${selectedTask.blockerIds.length} open ${selectedTask.blockerIds.length === 1 ? 'decision' : 'decisions'}` : 'Ready to proceed'}
+                    {formatOwnerLabel(selectedTask.owner, selectedTask.ownerSource)} · {selectedTask.state === 'blocked' ? `Blocked by ${selectedTask.blockerIds.length} open ${selectedTask.blockerIds.length === 1 ? 'decision' : 'decisions'}` : 'Ready to proceed'}
                   </p>
                 </div>
                 <StatusBadge
@@ -495,7 +496,7 @@ export function DependenciesPage() {
                           label={t.state === 'blocked' ? `Blocked (${t.blockerIds.length})` : 'Ready'}
                           compact
                         />
-                        <span className="text-[11px] text-[#556E52] dark:text-[#8FCF6A]">{t.owner}</span>
+                        <span className="text-[11px] text-[#556E52] dark:text-[#8FCF6A]">{formatOwnerLabel(t.owner, t.ownerSource)}</span>
                       </div>
                       <p className="text-sm font-medium text-[#1B3B1A] dark:text-[#F3FBE6] break-words">{t.taskTitle}</p>
                       {t.state === 'blocked' && (

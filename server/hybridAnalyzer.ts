@@ -31,6 +31,9 @@ const CONDITIONAL_PATTERN =
 const CLIENT_SUPPLIED_PATTERN =
   /\b(i\s+will\s+provide|we\s+will\s+provide|i['’]ll\s+provide|we['’]ll\s+provide|i\s+will\s+send|we\s+will\s+send|we['’]ll\s+send|i['’]ll\s+share|we['’]ll\s+share|client\s+will\s+(?:provide|supply|share)|i\s+already\s+have|we\s+already\s+have)\b/i;
 
+const DEVELOPER_ASSIGNED_PATTERN =
+  /\b(you|developer|agency|team)\s+(?:should|will|can|must)\s+(?:handle|write|create|prepare|manage|build|design|develop|deliver)\b/i;
+
 const VAGUE_TIMELINE_PATTERN =
   /\b(asap|as\s+soon\s+as\s+possible|urgent(?:ly)?|immediately|right\s+away|soon|quickly|yesterday)\b/i;
 
@@ -369,6 +372,23 @@ function verifySingleGeminiFinding(
     }
   }
 
+  // Rule 9: Ownership accuracy guard — never treat inferred ownership as explicitly confirmed
+  let ownerSource: Finding['ownerSource'];
+  if (!owner || owner === 'Unassigned') {
+    owner = 'Unassigned';
+    ownerSource = 'unassigned';
+  } else if (
+    kind === 'responsibility' &&
+    spans.length > 0 &&
+    ((owner === 'Client' && CLIENT_SUPPLIED_PATTERN.test(combinedQuote)) ||
+      (owner === 'Developer' && DEVELOPER_ASSIGNED_PATTERN.test(combinedQuote)))
+  ) {
+    ownerSource = 'explicit';
+  } else {
+    owner = 'Unassigned';
+    ownerSource = 'unassigned';
+  }
+
   const safeId = raw.id.trim() || `gemini-${index + 1}`;
   const finding: Finding = {
     id: safeId.startsWith('gemini-') ? safeId : `gemini-${safeId}`,
@@ -381,6 +401,7 @@ function verifySingleGeminiFinding(
     explanation,
     conflictGroup: raw.conflictGroup?.trim() || undefined,
     owner,
+    ownerSource,
     kind,
   };
 

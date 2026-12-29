@@ -10,6 +10,7 @@ export const EvidenceSpanSchema = z.object({
 export const FindingStatusSchema = z.enum(['confirmed', 'unclear', 'missing']);
 export const FindingScopeSchema = z.enum(['included', 'excluded', 'optional', 'future']);
 export const TaskOwnerSchema = z.enum(['Developer', 'Client', 'Unassigned']);
+export const OwnerSourceSchema = z.enum(['explicit', 'suggested', 'unassigned']);
 export const FindingKindSchema = z.enum([
   'deliverable',
   'feature',
@@ -35,6 +36,7 @@ export const FindingSchema = z.object({
   explanation: z.string(),
   conflictGroup: z.string().optional(),
   owner: TaskOwnerSchema.optional(),
+  ownerSource: OwnerSourceSchema.optional(),
   kind: FindingKindSchema.optional(),
 });
 

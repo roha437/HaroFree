@@ -320,13 +320,25 @@ export function ExportPage() {
                             <thead className="bg-[#F3FBE6] text-left text-xs">
                               <tr>
                                 <th className="p-2.5 border-b border-[#DCE8D0] font-semibold w-28">Party</th>
-                                <th className="p-2.5 border-b border-[#DCE8D0] font-semibold">Agreed Responsibility</th>
+                                <th className="p-2.5 border-b border-[#DCE8D0] font-semibold w-40">Status</th>
+                                <th className="p-2.5 border-b border-[#DCE8D0] font-semibold">Responsibility</th>
                               </tr>
                             </thead>
                             <tbody>
                               {doc.responsibilities.map((r, i) => (
                                 <tr key={i} className="border-b border-[#DCE8D0]/60 last:border-b-0">
                                   <td className="p-2.5 font-semibold align-top">{r.party}</td>
+                                  <td
+                                    className={`p-2.5 text-xs font-medium align-top ${
+                                      r.ownerSource === 'explicit'
+                                        ? 'text-[#2E5D2C]'
+                                        : r.ownerSource === 'suggested'
+                                        ? 'text-[#926000]'
+                                        : 'text-[#475569]'
+                                    }`}
+                                  >
+                                    {r.status}
+                                  </td>
                                   <td className="p-2.5 text-[#3D573B]">{r.responsibility}</td>
                                 </tr>
                               ))}
@@ -346,7 +358,7 @@ export function ExportPage() {
                         <ul className="space-y-1 text-sm text-[#3D573B] font-mono">
                           {doc.checklist.map((t, i) => (
                             <li key={i}>
-                              [{t.completed ? 'x' : ' '}] {t.title} ({t.owner})
+                              [{t.completed ? 'x' : ' '}] {t.title} ({t.ownerLabel})
                             </li>
                           ))}
                         </ul>

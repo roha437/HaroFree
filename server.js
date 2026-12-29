@@ -17,6 +17,7 @@ var EvidenceSpanSchema = z.object({
 var FindingStatusSchema = z.enum(["confirmed", "unclear", "missing"]);
 var FindingScopeSchema = z.enum(["included", "excluded", "optional", "future"]);
 var TaskOwnerSchema = z.enum(["Developer", "Client", "Unassigned"]);
+var OwnerSourceSchema = z.enum(["explicit", "suggested", "unassigned"]);
 var FindingKindSchema = z.enum([
   "deliverable",
   "feature",
@@ -41,6 +42,7 @@ var FindingSchema = z.object({
   explanation: z.string(),
   conflictGroup: z.string().optional(),
   owner: TaskOwnerSchema.optional(),
+  ownerSource: OwnerSourceSchema.optional(),
   kind: FindingKindSchema.optional()
 });
 var AnalyzeRequestSchema = z.object({
@@ -816,7 +818,7 @@ function analyseLocal(originalText) {
       title: "Website deliverable",
       valueFn: (m) => m.replace(/^(a|an|the|our|my|us|need|build|create|want|make)\s+/i, "").trim(),
       kind: "deliverable",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "deliv-ecommerce",
@@ -825,7 +827,7 @@ function analyseLocal(originalText) {
       title: "E-commerce store",
       valueFn: (m) => m.trim(),
       kind: "deliverable",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "deliv-mobile-app",
@@ -834,7 +836,7 @@ function analyseLocal(originalText) {
       title: "Mobile application",
       valueFn: (m) => m.trim(),
       kind: "deliverable",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "deliv-logo",
@@ -843,7 +845,7 @@ function analyseLocal(originalText) {
       title: "Logo design",
       valueFn: (m) => m.trim(),
       kind: "deliverable",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "deliv-brand-refresh",
@@ -852,7 +854,7 @@ function analyseLocal(originalText) {
       title: "Brand refresh",
       valueFn: (m) => m.trim(),
       kind: "deliverable",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "deliv-business-card",
@@ -861,7 +863,7 @@ function analyseLocal(originalText) {
       title: "Business card design",
       valueFn: (m) => m.trim(),
       kind: "deliverable",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "deliv-social-templates",
@@ -870,7 +872,7 @@ function analyseLocal(originalText) {
       title: "Social media templates",
       valueFn: (m) => m.trim(),
       kind: "deliverable",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "deliv-dashboard",
@@ -879,7 +881,7 @@ function analyseLocal(originalText) {
       title: "Dashboard / portal",
       valueFn: (m) => m.trim(),
       kind: "deliverable",
-      owner: "Developer"
+      owner: "Unassigned"
     }
   ];
   const prePageCountMatch = matchSpan(
@@ -910,7 +912,8 @@ function analyseLocal(originalText) {
         evidence: [webSpan],
         explanation: "Explicit website deliverable requested in the client message.",
         kind: "deliverable",
-        owner: "Developer"
+        owner: "Unassigned",
+        ownerSource: "unassigned"
       });
     }
   } else {
@@ -951,7 +954,8 @@ function analyseLocal(originalText) {
           evidence: [sp],
           explanation: `Explicitly requested deliverable: "${collapseWs(sp.quote)}".`,
           kind: pat.kind,
-          owner: pat.owner
+          owner: pat.owner,
+          ownerSource: pat.owner === "Unassigned" ? "unassigned" : "explicit"
         });
       }
     }
@@ -1023,7 +1027,8 @@ function analyseLocal(originalText) {
         evidence: [pageCountSpan],
         explanation: `Explicit page count stated in the request: "${pageCountSpan.quote}".`,
         kind: "page_count",
-        owner: "Developer"
+        owner: "Unassigned",
+        ownerSource: "unassigned"
       });
     }
     if (parsedPages.length >= 2 && namedPagesSpan) {
@@ -1037,7 +1042,8 @@ function analyseLocal(originalText) {
         evidence: [namedPagesSpan],
         explanation: `Client named ${parsedPages.length} specific pages: ${parsedPages.join(", ")}.`,
         kind: "page_list",
-        owner: "Developer"
+        owner: "Unassigned",
+        ownerSource: "unassigned"
       });
     } else if (singlePageSpan) {
       addFinding({
@@ -1050,7 +1056,8 @@ function analyseLocal(originalText) {
         evidence: [singlePageSpan],
         explanation: "Client requested this specific page.",
         kind: "page_list",
-        owner: "Developer"
+        owner: "Unassigned",
+        ownerSource: "unassigned"
       });
     }
   }
@@ -1079,7 +1086,7 @@ function analyseLocal(originalText) {
       valueExcluded: "Contact form excluded",
       valueOptional: "Contact form (optional/future)",
       taskTitle: "Implement contact form",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "feat-categories",
@@ -1090,7 +1097,7 @@ function analyseLocal(originalText) {
       valueExcluded: "Product categories excluded",
       valueOptional: "Product categories (optional/future)",
       taskTitle: "Set up product categories",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "feat-cart",
@@ -1102,7 +1109,7 @@ function analyseLocal(originalText) {
       valueExcluded: "Shopping cart excluded",
       valueOptional: "Shopping cart (optional/future)",
       taskTitle: "Build shopping cart functionality",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "feat-online-ordering",
@@ -1114,7 +1121,7 @@ function analyseLocal(originalText) {
       valueExcluded: "Online ordering excluded",
       valueOptional: "Online ordering (optional/future)",
       taskTitle: "Implement online ordering",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "feat-payments",
@@ -1126,7 +1133,7 @@ function analyseLocal(originalText) {
       valueExcluded: "Online payments excluded",
       valueOptional: "Online payments (optional/future)",
       taskTitle: "Integrate payment gateway",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "feat-booking",
@@ -1138,7 +1145,7 @@ function analyseLocal(originalText) {
       valueExcluded: "Booking excluded",
       valueOptional: "Booking (optional / future scope)",
       taskTitle: "Implement booking functionality",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "feat-reminders",
@@ -1150,7 +1157,7 @@ function analyseLocal(originalText) {
       valueExcluded: "Reminders excluded",
       valueOptional: "Reminders (optional/future)",
       taskTitle: "Configure reminder notifications",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "feat-blog",
@@ -1162,7 +1169,7 @@ function analyseLocal(originalText) {
       valueExcluded: "Blog excluded",
       valueOptional: "Blog (optional / future scope)",
       taskTitle: "Set up blog / article publishing",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "feat-responsive",
@@ -1174,7 +1181,7 @@ function analyseLocal(originalText) {
       valueExcluded: "Responsive layout excluded",
       valueOptional: "Responsive layout (optional/future)",
       taskTitle: "Build responsive layout",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "feat-source-files",
@@ -1185,7 +1192,7 @@ function analyseLocal(originalText) {
       valueExcluded: "Source files excluded",
       valueOptional: "Source files (optional/future)",
       taskTitle: "Deliver final source files",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "feat-browse-products",
@@ -1197,7 +1204,7 @@ function analyseLocal(originalText) {
       valueExcluded: "Product browsing excluded",
       valueOptional: "Product browsing (optional/future)",
       taskTitle: "Build product browsing experience",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "feat-ai-chatbot",
@@ -1209,7 +1216,7 @@ function analyseLocal(originalText) {
       valueExcluded: "AI chatbot excluded",
       valueOptional: "AI chatbot (optional / future scope)",
       taskTitle: "Integrate AI chatbot",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "feat-gallery",
@@ -1221,7 +1228,7 @@ function analyseLocal(originalText) {
       valueExcluded: "Gallery excluded",
       valueOptional: "Gallery (optional/future)",
       taskTitle: "Build gallery",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "feat-admin-dashboard",
@@ -1233,7 +1240,7 @@ function analyseLocal(originalText) {
       valueExcluded: "Admin dashboard excluded",
       valueOptional: "Admin dashboard (optional/future)",
       taskTitle: "Build admin dashboard",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "feat-login",
@@ -1245,7 +1252,7 @@ function analyseLocal(originalText) {
       valueExcluded: "User login excluded",
       valueOptional: "User login (optional/future)",
       taskTitle: "Implement user login",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "feat-faq",
@@ -1257,7 +1264,7 @@ function analyseLocal(originalText) {
       valueExcluded: "FAQ excluded",
       valueOptional: "FAQ (optional/future)",
       taskTitle: "Build FAQ section",
-      owner: "Developer"
+      owner: "Unassigned"
     },
     {
       id: "feat-color-constraint",
@@ -1267,7 +1274,7 @@ function analyseLocal(originalText) {
       valuePositive: "Existing brand colour constraint",
       valueExcluded: "Brand colour excluded",
       valueOptional: "Brand colour (optional)",
-      owner: "Developer"
+      owner: "Unassigned"
     }
   ];
   const groupOccurrences = /* @__PURE__ */ new Map();
@@ -1402,7 +1409,8 @@ function analyseLocal(originalText) {
         evidence: [pos.span],
         explanation: `Explicitly requested in the client message: "${pos.span.quote}".`,
         kind: isColor ? "design" : "feature",
-        owner: isColor ? void 0 : pos.def.owner
+        owner: isColor ? void 0 : pos.def.owner,
+        ownerSource: isColor ? void 0 : "unassigned"
       });
       continue;
     }
@@ -1448,7 +1456,8 @@ function analyseLocal(originalText) {
         evidence: [sp],
         explanation: `Client explicitly committed to providing: ${itemPart}. No page allocation assumed.`,
         kind: "responsibility",
-        owner: "Client"
+        owner: "Client",
+        ownerSource: "explicit"
       });
     }
   }
@@ -1470,7 +1479,8 @@ function analyseLocal(originalText) {
       evidence: [sp],
       explanation: `Client explicitly assigned ${item} to the developer.`,
       kind: "responsibility",
-      owner: "Developer"
+      owner: "Developer",
+      ownerSource: "explicit"
     });
   }
   const allMoney = extractMonetaryMentions(text);
@@ -2638,6 +2648,7 @@ async function callGeminiScopeComparison(input, signal) {
 var NEGATION_PATTERN = /\b(don['’]?t\s+(?:want|need|add|include|allow)|do\s+not\s+(?:want|need|add|include|allow)|no\s+online\s+payment|not\s+needed|not\s+required|no\s+longer\s+(?:needed|required)|without\s+(?:any\s+)?\w+|exclude|excluding|skip\s+\w+|avoid\s+(?:adding\s+)?\w+|never\s+(?:include|add|allow|have\s+to))\b/i;
 var CONDITIONAL_PATTERN = /\b(if\s+necessary|if\s+needed|if\s+possible|depending\s+on|subject\s+to|only\s+if|provided\s+that|unless\s+\w+|up\s+to\s+[\d₹$£€.,]+(?:\s*(?:k|lakh|lakhs|cr|crore))?\s+if)\b/i;
 var CLIENT_SUPPLIED_PATTERN = /\b(i\s+will\s+provide|we\s+will\s+provide|i['’]ll\s+provide|we['’]ll\s+provide|i\s+will\s+send|we\s+will\s+send|we['’]ll\s+send|i['’]ll\s+share|we['’]ll\s+share|client\s+will\s+(?:provide|supply|share)|i\s+already\s+have|we\s+already\s+have)\b/i;
+var DEVELOPER_ASSIGNED_PATTERN = /\b(you|developer|agency|team)\s+(?:should|will|can|must)\s+(?:handle|write|create|prepare|manage|build|design|develop|deliver)\b/i;
 var VAGUE_TIMELINE_PATTERN = /\b(asap|as\s+soon\s+as\s+possible|urgent(?:ly)?|immediately|right\s+away|soon|quickly|yesterday)\b/i;
 var VAGUE_DESIGN_PATTERN = /\b(modern|premium|professional|sleek|clean|minimal(?:ist)?|nice|stylish|eye[- ]catching|user[- ]friendly|very\s+fast)\b/i;
 var CONCRETE_DESIGN_PATTERN = /(#[0-9a-f]{3,6}\b|\bfigma\b|\breference\s+url\b|\bhttps?:\/\/|\bfont\s*:|\bbrand\s+guideline)/i;
@@ -2843,6 +2854,16 @@ function verifySingleGeminiFinding(raw, originalText, index) {
       explanation = `${explanation} Subjective design terms require visual references or concrete style guidelines.`;
     }
   }
+  let ownerSource;
+  if (!owner || owner === "Unassigned") {
+    owner = "Unassigned";
+    ownerSource = "unassigned";
+  } else if (kind === "responsibility" && spans.length > 0 && (owner === "Client" && CLIENT_SUPPLIED_PATTERN.test(combinedQuote) || owner === "Developer" && DEVELOPER_ASSIGNED_PATTERN.test(combinedQuote))) {
+    ownerSource = "explicit";
+  } else {
+    owner = "Unassigned";
+    ownerSource = "unassigned";
+  }
   const safeId = raw.id.trim() || `gemini-${index + 1}`;
   const finding = {
     id: safeId.startsWith("gemini-") ? safeId : `gemini-${safeId}`,
@@ -2855,6 +2876,7 @@ function verifySingleGeminiFinding(raw, originalText, index) {
     explanation,
     conflictGroup: raw.conflictGroup?.trim() || void 0,
     owner,
+    ownerSource,
     kind
   };
   return { finding, downgraded, droppedQuotes: droppedCount };

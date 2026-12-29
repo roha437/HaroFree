@@ -550,6 +550,12 @@ function reducer(state: ProjectState, action: Action): ProjectState {
         return {
           ...f,
           ...action.patch,
+          ownerSource:
+            action.patch.owner !== undefined
+              ? action.patch.owner === 'Unassigned'
+                ? 'unassigned'
+                : 'explicit'
+              : f.ownerSource,
           originalValue: f.originalValue ?? f.value,
           userProvided: true,
         };
@@ -705,6 +711,7 @@ function reducer(state: ProjectState, action: Action): ProjectState {
         id: `task-custom-${Date.now()}`,
         title: trimmed,
         owner: action.owner,
+        ownerSource: action.owner === 'Unassigned' ? 'unassigned' : 'explicit',
         completed: false,
         userProvided: true,
       };
@@ -719,7 +726,21 @@ function reducer(state: ProjectState, action: Action): ProjectState {
       return {
         ...state,
         ...pushHistory(state),
-        tasks: state.tasks.map((t) => (t.id === action.id ? { ...t, ...action.patch, userProvided: true } : t)),
+        tasks: state.tasks.map((t) =>
+          t.id === action.id
+            ? {
+                ...t,
+                ...action.patch,
+                ownerSource:
+                  action.patch.owner !== undefined
+                    ? action.patch.owner === 'Unassigned'
+                      ? 'unassigned'
+                      : 'explicit'
+                    : t.ownerSource,
+                userProvided: true,
+              }
+            : t
+        ),
       };
     case 'REMOVE_TASK':
       return {
@@ -1110,6 +1131,11 @@ function reducer(state: ProjectState, action: Action): ProjectState {
               status: nextStatus,
               scope: nextScope,
               owner: proposal.proposedOwner ?? existing.owner,
+              ownerSource: proposal.proposedOwner
+                ? proposal.proposedOwner === 'Unassigned'
+                  ? 'unassigned'
+                  : 'explicit'
+                : existing.ownerSource,
               evidence: mergeEvidence(existing.evidence),
               explanation: `${proposal.reason} (Approved from Client Reply #${replyRecord.sequenceNumber})`,
               originalValue: existing.originalValue ?? existing.value,

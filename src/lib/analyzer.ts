@@ -6,6 +6,7 @@ import type {
   ConflictGroup,
   EvidenceSpan,
   Finding,
+  OwnerSource,
   ProjectDomain,
   TaskItem,
   TaskMetrics,
@@ -270,7 +271,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       title: 'Website deliverable',
       valueFn: (m) => m.replace(/^(a|an|the|our|my|us|need|build|create|want|make)\s+/i, '').trim(),
       kind: 'deliverable',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'deliv-ecommerce',
@@ -279,7 +280,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       title: 'E-commerce store',
       valueFn: (m) => m.trim(),
       kind: 'deliverable',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'deliv-mobile-app',
@@ -288,7 +289,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       title: 'Mobile application',
       valueFn: (m) => m.trim(),
       kind: 'deliverable',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'deliv-logo',
@@ -297,7 +298,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       title: 'Logo design',
       valueFn: (m) => m.trim(),
       kind: 'deliverable',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'deliv-brand-refresh',
@@ -306,7 +307,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       title: 'Brand refresh',
       valueFn: (m) => m.trim(),
       kind: 'deliverable',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'deliv-business-card',
@@ -315,7 +316,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       title: 'Business card design',
       valueFn: (m) => m.trim(),
       kind: 'deliverable',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'deliv-social-templates',
@@ -324,7 +325,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       title: 'Social media templates',
       valueFn: (m) => m.trim(),
       kind: 'deliverable',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'deliv-dashboard',
@@ -333,7 +334,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       title: 'Dashboard / portal',
       valueFn: (m) => m.trim(),
       kind: 'deliverable',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
   ];
 
@@ -377,7 +378,8 @@ export function analyseLocal(originalText: string): AnalysisResult {
         evidence: [webSpan],
         explanation: 'Explicit website deliverable requested in the client message.',
         kind: 'deliverable',
-        owner: 'Developer',
+        owner: 'Unassigned',
+        ownerSource: 'unassigned',
       });
     }
   } else {
@@ -427,6 +429,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
           explanation: `Explicitly requested deliverable: "${collapseWs(sp.quote)}".`,
           kind: pat.kind,
           owner: pat.owner,
+          ownerSource: pat.owner === 'Unassigned' ? 'unassigned' : 'explicit',
         });
       }
     }
@@ -508,7 +511,8 @@ export function analyseLocal(originalText: string): AnalysisResult {
         evidence: [pageCountSpan],
         explanation: `Explicit page count stated in the request: "${pageCountSpan.quote}".`,
         kind: 'page_count',
-        owner: 'Developer',
+        owner: 'Unassigned',
+        ownerSource: 'unassigned',
       });
     }
     if (parsedPages.length >= 2 && namedPagesSpan) {
@@ -522,7 +526,8 @@ export function analyseLocal(originalText: string): AnalysisResult {
         evidence: [namedPagesSpan],
         explanation: `Client named ${parsedPages.length} specific pages: ${parsedPages.join(', ')}.`,
         kind: 'page_list',
-        owner: 'Developer',
+        owner: 'Unassigned',
+        ownerSource: 'unassigned',
       });
     } else if (singlePageSpan) {
       addFinding({
@@ -535,7 +540,8 @@ export function analyseLocal(originalText: string): AnalysisResult {
         evidence: [singlePageSpan],
         explanation: 'Client requested this specific page.',
         kind: 'page_list',
-        owner: 'Developer',
+        owner: 'Unassigned',
+        ownerSource: 'unassigned',
       });
     }
   }
@@ -581,7 +587,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       valueExcluded: 'Contact form excluded',
       valueOptional: 'Contact form (optional/future)',
       taskTitle: 'Implement contact form',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'feat-categories',
@@ -592,7 +598,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       valueExcluded: 'Product categories excluded',
       valueOptional: 'Product categories (optional/future)',
       taskTitle: 'Set up product categories',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'feat-cart',
@@ -604,7 +610,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       valueExcluded: 'Shopping cart excluded',
       valueOptional: 'Shopping cart (optional/future)',
       taskTitle: 'Build shopping cart functionality',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'feat-online-ordering',
@@ -616,7 +622,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       valueExcluded: 'Online ordering excluded',
       valueOptional: 'Online ordering (optional/future)',
       taskTitle: 'Implement online ordering',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'feat-payments',
@@ -628,7 +634,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       valueExcluded: 'Online payments excluded',
       valueOptional: 'Online payments (optional/future)',
       taskTitle: 'Integrate payment gateway',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'feat-booking',
@@ -640,7 +646,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       valueExcluded: 'Booking excluded',
       valueOptional: 'Booking (optional / future scope)',
       taskTitle: 'Implement booking functionality',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'feat-reminders',
@@ -652,7 +658,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       valueExcluded: 'Reminders excluded',
       valueOptional: 'Reminders (optional/future)',
       taskTitle: 'Configure reminder notifications',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'feat-blog',
@@ -664,7 +670,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       valueExcluded: 'Blog excluded',
       valueOptional: 'Blog (optional / future scope)',
       taskTitle: 'Set up blog / article publishing',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'feat-responsive',
@@ -676,7 +682,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       valueExcluded: 'Responsive layout excluded',
       valueOptional: 'Responsive layout (optional/future)',
       taskTitle: 'Build responsive layout',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'feat-source-files',
@@ -687,7 +693,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       valueExcluded: 'Source files excluded',
       valueOptional: 'Source files (optional/future)',
       taskTitle: 'Deliver final source files',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'feat-browse-products',
@@ -699,7 +705,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       valueExcluded: 'Product browsing excluded',
       valueOptional: 'Product browsing (optional/future)',
       taskTitle: 'Build product browsing experience',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'feat-ai-chatbot',
@@ -711,7 +717,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       valueExcluded: 'AI chatbot excluded',
       valueOptional: 'AI chatbot (optional / future scope)',
       taskTitle: 'Integrate AI chatbot',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'feat-gallery',
@@ -723,7 +729,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       valueExcluded: 'Gallery excluded',
       valueOptional: 'Gallery (optional/future)',
       taskTitle: 'Build gallery',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'feat-admin-dashboard',
@@ -735,7 +741,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       valueExcluded: 'Admin dashboard excluded',
       valueOptional: 'Admin dashboard (optional/future)',
       taskTitle: 'Build admin dashboard',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'feat-login',
@@ -747,7 +753,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       valueExcluded: 'User login excluded',
       valueOptional: 'User login (optional/future)',
       taskTitle: 'Implement user login',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'feat-faq',
@@ -759,7 +765,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       valueExcluded: 'FAQ excluded',
       valueOptional: 'FAQ (optional/future)',
       taskTitle: 'Build FAQ section',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
     {
       id: 'feat-color-constraint',
@@ -769,7 +775,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       valuePositive: 'Existing brand colour constraint',
       valueExcluded: 'Brand colour excluded',
       valueOptional: 'Brand colour (optional)',
-      owner: 'Developer',
+      owner: 'Unassigned',
     },
   ];
 
@@ -945,6 +951,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
         explanation: `Explicitly requested in the client message: "${pos.span.quote}".`,
         kind: isColor ? 'design' : 'feature',
         owner: isColor ? undefined : pos.def.owner,
+        ownerSource: isColor ? undefined : 'unassigned',
       });
       continue;
     }
@@ -994,6 +1001,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
         explanation: `Client explicitly committed to providing: ${itemPart}. No page allocation assumed.`,
         kind: 'responsibility',
         owner: 'Client',
+        ownerSource: 'explicit',
       });
     }
   }
@@ -1018,6 +1026,7 @@ export function analyseLocal(originalText: string): AnalysisResult {
       explanation: `Client explicitly assigned ${item} to the developer.`,
       kind: 'responsibility',
       owner: 'Developer',
+      ownerSource: 'explicit',
     });
   }
 
@@ -1602,6 +1611,27 @@ export function deriveConflictGroups(findings: Finding[]): ConflictGroup[] {
  * Never includes budget constraints, conflicts, exclusions, or optional/future items.
  * Preserves existing completion status and manual tasks when re-deriving.
  */
+/**
+ * Returns the canonical ownership provenance for a finding or deliverable item.
+ * Never treats inferred deliverable owners as client-confirmed facts.
+ */
+export function getOwnerSource(
+  item: Pick<Finding, 'kind' | 'owner' | 'ownerSource' | 'userProvided'>
+): OwnerSource {
+  if (!item.owner || item.owner === 'Unassigned') return 'unassigned';
+  if (item.ownerSource) return item.ownerSource;
+  if (item.userProvided) return 'explicit';
+  if (item.kind === 'responsibility') return 'explicit';
+  return 'suggested';
+}
+
+export function formatOwnerLabel(owner: TaskOwner, ownerSource?: OwnerSource): string {
+  if (!owner || owner === 'Unassigned' || ownerSource === 'unassigned') return 'Unassigned';
+  if (ownerSource === 'suggested') return `${owner} (suggested)`;
+  if (ownerSource === 'explicit') return `${owner} (confirmed)`;
+  return owner;
+}
+
 export function deriveTasks(findings: Finding[], existingTasks: TaskItem[] = []): TaskItem[] {
   const existingByFinding = new Map<string, TaskItem>();
   const manualTasks: TaskItem[] = [];
@@ -1634,10 +1664,25 @@ export function deriveTasks(findings: Finding[], existingTasks: TaskItem[] = [])
     else if (f.kind === 'feature') title = `Implement ${f.value.charAt(0).toLowerCase()}${f.value.slice(1)}`;
     else if (f.kind === 'responsibility' && f.owner === 'Client') title = f.value;
 
+    const findingOwnerSource = getOwnerSource(f);
+    const owner: TaskOwner = prev?.owner ?? f.owner ?? 'Unassigned';
+    const ownerSource: OwnerSource =
+      prev?.ownerSource ??
+      (prev?.owner
+        ? prev.owner === 'Unassigned'
+          ? 'unassigned'
+          : prev.userProvided
+            ? 'explicit'
+            : 'suggested'
+        : owner === 'Unassigned'
+          ? 'unassigned'
+          : findingOwnerSource);
+
     derived.push({
       id: prev?.id ?? `task-${f.id}`,
       title: prev?.userProvided ? prev.title : title,
-      owner: prev?.owner ?? f.owner ?? 'Unassigned',
+      owner,
+      ownerSource,
       completed: prev?.completed ?? false,
       sourceFindingId: f.id,
       evidenceQuote: quote,
@@ -1867,8 +1912,20 @@ export function deriveBriefSections(
   const designFindings = findings.filter((f) => f.kind === 'design' && f.scope === 'included');
   const budgetFindings = findings.filter((f) => f.kind === 'constraint' && f.scope === 'included');
   const timelineFindings = findings.filter((f) => f.kind === 'timeline' && f.scope === 'included');
-  const clientResps = confirmedIncluded.filter((f) => f.kind === 'responsibility' && f.owner === 'Client');
-  const devResps = confirmedIncluded.filter((f) => f.owner === 'Developer' && f.kind !== 'context');
+  const clientResps = confirmedIncluded.filter(
+    (f) => f.kind === 'responsibility' && f.owner === 'Client' && getOwnerSource(f) === 'explicit'
+  );
+  const devResps = confirmedIncluded.filter(
+    (f) => f.kind === 'responsibility' && f.owner === 'Developer' && getOwnerSource(f) === 'explicit'
+  );
+  const suggestedDevItems = confirmedIncluded.filter(
+    (f) => f.owner === 'Developer' && f.kind !== 'context' && getOwnerSource(f) === 'suggested'
+  );
+  const unassignedDeliverables = confirmedIncluded.filter(
+    (f) =>
+      (f.kind === 'deliverable' || f.kind === 'feature' || f.kind === 'page_count' || f.kind === 'page_list') &&
+      getOwnerSource(f) === 'unassigned'
+  );
   const infraFindings = findings.filter((f) => f.kind === 'infrastructure' && f.scope === 'included');
   const acceptanceFindings = findings.filter((f) => f.kind === 'acceptance' && f.scope === 'included');
 
@@ -2015,11 +2072,19 @@ export function deriveBriefSections(
       'sec-dev-resp',
       9,
       'Developer responsibilities',
-      devResps.length > 0
-        ? devResps.map((f) => `• ${f.value}`).join('\n')
-        : 'To be confirmed. Confirm deliverables before assigning developer responsibilities.',
+      [
+        ...(devResps.length > 0
+          ? devResps.map((f) => `• ${f.value} (explicitly confirmed)`)
+          : ['To be confirmed. Responsibility for deliverables is not explicitly assigned in the client request.']),
+        ...(suggestedDevItems.length > 0
+          ? ['', 'Suggested (not explicitly confirmed by client):', ...suggestedDevItems.map((f) => `• ${f.value}`)]
+          : []),
+        ...(unassignedDeliverables.length > 0
+          ? ['', 'Unassigned requirements (owner to be confirmed):', ...unassignedDeliverables.map((f) => `• ${f.value}`)]
+          : []),
+      ].join('\n'),
       devResps.length > 0 ? 'Confirmed' : 'To be confirmed',
-      devResps.map((f) => f.id)
+      [...devResps, ...suggestedDevItems, ...unassignedDeliverables].map((f) => f.id)
     ),
     mkSection(
       'sec-technical',

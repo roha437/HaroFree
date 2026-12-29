@@ -10,7 +10,9 @@ import {
   Lock,
   Menu,
   MessageSquareMore,
+  MessageSquareReply,
   Moon,
+  Network,
   Quote,
   ShieldCheck,
   Sun,
@@ -76,6 +78,9 @@ export function LandingPage() {
             <button type="button" onClick={() => scrollToSection('features')} className="hover:text-[#1B3B1A] dark:hover:text-white transition-colors">
               Features
             </button>
+            <button type="button" onClick={() => scrollToSection('workflows')} className="hover:text-[#1B3B1A] dark:hover:text-white transition-colors">
+              Workflows
+            </button>
             <button type="button" onClick={() => scrollToSection('privacy')} className="hover:text-[#1B3B1A] dark:hover:text-white transition-colors">
               Privacy
             </button>
@@ -135,6 +140,9 @@ export function LandingPage() {
             </button>
             <button type="button" onClick={() => scrollToSection('features')} className="w-full text-left py-2.5 px-2 text-sm font-medium rounded-lg hover:bg-[#F3FBE6] dark:hover:bg-[#1B3B1A]">
               Features
+            </button>
+            <button type="button" onClick={() => scrollToSection('workflows')} className="w-full text-left py-2.5 px-2 text-sm font-medium rounded-lg hover:bg-[#F3FBE6] dark:hover:bg-[#1B3B1A]">
+              Workflows
             </button>
             <button type="button" onClick={() => scrollToSection('privacy')} className="w-full text-left py-2.5 px-2 text-sm font-medium rounded-lg hover:bg-[#F3FBE6] dark:hover:bg-[#1B3B1A]">
               Privacy
@@ -485,6 +493,75 @@ export function LandingPage() {
         </div>
       </section>
 
+      {/* Three Signature Round 3 Workflows */}
+      <section id="workflows" className="py-16 md:py-20 bg-[#F3FBE6]/55 dark:bg-[#0F1E0F] border-b border-[#DCE8D0] dark:border-[#2C4D2A]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="max-w-2xl mb-10">
+            <div className="text-[11px] font-semibold uppercase tracking-widest text-[#2E5D2C] dark:text-[#8FCF6A] mb-2">
+              Beyond initial extraction
+            </div>
+            <h2 className="text-3xl font-semibold tracking-tight mb-2">
+              Stay in control through every client reply
+            </h2>
+            <p className="text-[#556E52] dark:text-[#C7E9A5]">
+              Three connected workflows help you see what is blocked, verify client answers, and catch scope creep after sign-off.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {[
+              {
+                icon: Network,
+                title: 'Decision Dependency Mapping',
+                benefit:
+                  'See which open decisions or contradictions block specific deliverables, and which tasks are already safe to start.',
+                to: '/dependencies',
+                cta: 'Open Dependency Map',
+              },
+              {
+                icon: MessageSquareReply,
+                title: 'Client Response Validation',
+                benefit:
+                  'Paste a client’s follow-up email or chat reply to check what was answered, what stayed vague, and what conflicts—before approving updates.',
+                to: '/replies',
+                cta: 'Open Client Replies',
+              },
+              {
+                icon: GitCompare,
+                title: 'Approved Scope Change Comparison',
+                benefit:
+                  'Freeze an approved Version 1 brief and compare any later request against it to spot added, modified, removed, or deferred work.',
+                to: '/scope-changes',
+                cta: 'Open Scope Changes',
+              },
+            ].map((wf) => {
+              const Icon = wf.icon;
+              return (
+                <div
+                  key={wf.title}
+                  className="rounded-xl border border-[#DCE8D0] dark:border-[#2C4D2A] bg-white dark:bg-[#142613] p-6 flex flex-col justify-between gap-5"
+                >
+                  <div>
+                    <div className="w-10 h-10 rounded-lg bg-[#EBF6E2] dark:bg-[#1B3B1A] text-[#2E5D2C] dark:text-[#8FCF6A] flex items-center justify-center mb-4">
+                      <Icon className="w-5 h-5" />
+                    </div>
+                    <h3 className="text-lg font-semibold mb-2">{wf.title}</h3>
+                    <p className="text-sm text-[#556E52] dark:text-[#C7E9A5] leading-relaxed">{wf.benefit}</p>
+                  </div>
+                  <Link
+                    to={wf.to}
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#2E5D2C] dark:text-[#8FCF6A] hover:underline"
+                  >
+                    {wf.cta}
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
       {/* Privacy Section */}
       <section id="privacy" className="py-16 md:py-20 bg-white dark:bg-[#142613]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -494,8 +571,15 @@ export function LandingPage() {
                 Your client information deserves careful handling.
               </h2>
               <p className="text-[#556E52] dark:text-[#C7E9A5] leading-relaxed">
-                Local rule-based analysis runs completely in your browser with zero account, database, or external API required. Only your theme preference is saved in browser storage.
+                Local rule-based analysis runs in your browser with no account required. Optional Gemini AI analysis sends only the text you approve (and optionally mask) to the app backend, and local project saving via IndexedDB is strictly opt-in.
               </p>
+              <Link
+                to="/privacy"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#2E5D2C] dark:text-[#8FCF6A] hover:underline mt-4"
+              >
+                Read full privacy & storage details
+                <ArrowRight className="w-4 h-4" />
+              </Link>
             </div>
             <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
               {[

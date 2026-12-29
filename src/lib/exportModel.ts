@@ -6,9 +6,11 @@ import type {
   ConflictGroup,
   ExportSectionKey,
   Finding,
+  OwnerSource,
   TaskItem,
+  TaskOwner,
 } from '../types/harofree';
-import { computeMetrics, deriveConflictGroups } from './analyzer';
+import { computeMetrics, deriveConflictGroups, formatOwnerLabel, getOwnerSource } from './analyzer';
 
 export interface DocumentModel {
   title: string;
@@ -19,8 +21,8 @@ export interface DocumentModel {
   overview: string;
   confirmedRequirements: Array<{ label: string; value: string }>;
   exclusions: Array<{ label: string; value: string }>;
-  responsibilities: Array<{ party: string; responsibility: string }>;
-  checklist: Array<{ title: string; owner: string; completed: boolean }>;
+  responsibilities: Array<{ party: string; responsibility: string; status: string; ownerSource: OwnerSource }>;
+  checklist: Array<{ title: string; owner: TaskOwner; ownerSource?: OwnerSource; ownerLabel: string; completed: boolean }>;
   unresolvedDecisions: string[];
   conflicts: ConflictGroup[];
   questions: Array<{ number: number; text: string; priority: string }>;
@@ -67,20 +69,58 @@ export function buildDocumentModel(input: BuildDocumentInput): DocumentModel {
     .filter((f) => f.scope === 'excluded')
     .map((f) => ({ label: f.title, value: f.value }));
 
-  const responsibilities: Array<{ party: string; responsibility: string }> = [];
-  const clientResps = confirmedIncluded.filter((f) => f.kind === 'responsibility' && f.owner === 'Client');
-  const devResps = confirmedIncluded.filter((f) => f.owner === 'Developer' && f.kind !== 'context');
-  const unassignedResps = confirmedIncluded.filter((f) => f.owner === 'Unassigned');
+  const responsibilities: Array<{ party: string; responsibility: string; status: string; ownerSource: OwnerSource }> = [];
+  const clientResps = confirmedIncluded.filter(
+    (f) => f.kind === 'responsibility' && f.owner === 'Client' && getOwnerSource(f) === 'explicit'
+  );
+  const devResps = confirmedIncluded.filter(
+    (f) => f.kind === 'responsibility' && f.owner === 'Developer' && getOwnerSource(f) === 'explicit'
+  );
+  const suggestedResps = confirmedIncluded.filter(
+    (f) =>
+      f.kind !== 'context' &&
+      (f.owner === 'Client' || f.owner === 'Developer') &&
+      getOwnerSource(f) === 'suggested'
+  );
+  const unassignedResps = confirmedIncluded.filter(
+    (f) =>
+      (f.kind === 'deliverable' || f.kind === 'feature' || f.kind === 'page_count' || f.kind === 'page_list' || f.kind === 'responsibility') &&
+      getOwnerSource(f) === 'unassigned'
+  );
 
-  for (const r of clientResps) responsibilities.push({ party: 'Client', responsibility: r.value });
-  for (const r of devResps) responsibilities.push({ party: 'Developer', responsibility: r.value });
-  for (const r of unassignedResps) responsibilities.push({ party: 'Unassigned', responsibility: r.value });
+  for (const r of clientResps) {
+    responsibilities.push({ party: 'Client', responsibility: r.value, status: 'Confirmed (explicit)', ownerSource: 'explicit' });
+  }
+  for (const r of devResps) {
+    responsibilities.push({ party: 'Developer', responsibility: r.value, status: 'Confirmed (explicit)', ownerSource: 'explicit' });
+  }
+  for (const r of suggestedResps) {
+    responsibilities.push({
+      party: r.owner ?? 'Unassigned',
+      responsibility: r.value,
+      status: 'Suggested (not confirmed)',
+      ownerSource: 'suggested',
+    });
+  }
+  for (const r of unassignedResps) {
+    responsibilities.push({
+      party: 'Unassigned',
+      responsibility: r.value,
+      status: 'To be confirmed',
+      ownerSource: 'unassigned',
+    });
+  }
 
-  const checklist = tasks.map((t) => ({
-    title: t.title,
-    owner: t.owner,
-    completed: t.completed,
-  }));
+  const checklist = tasks.map((t) => {
+    const src: OwnerSource = t.ownerSource ?? (t.owner === 'Unassigned' ? 'unassigned' : t.userProvided ? 'explicit' : 'suggested');
+    return {
+      title: t.title,
+      owner: t.owner,
+      ownerSource: src,
+      ownerLabel: formatOwnerLabel(t.owner, src),
+      completed: t.completed,
+    };
+  });
 
   const unresolvedDecisions: string[] = [];
   for (const cg of conflicts) {
@@ -165,10 +205,10 @@ export function renderMarkdown(doc: DocumentModel): string {
     if (doc.responsibilities.length === 0) {
       lines.push('To be confirmed.');
     } else {
-      lines.push('| Party | Responsibility |');
-      lines.push('| --- | --- |');
+      lines.push('| Party | Status | Responsibility |');
+      lines.push('| --- | --- | --- |');
       for (const r of doc.responsibilities) {
-        lines.push(`| ${r.party} | ${r.responsibility.replace(/\|/g, '\\|')} |`);
+        lines.push(`| ${r.party} | ${r.status} | ${r.responsibility.replace(/\|/g, '\\|')} |`);
       }
     }
     lines.push('');
@@ -180,7 +220,7 @@ export function renderMarkdown(doc: DocumentModel): string {
       lines.push('No confirmed deliverable tasks yet.');
     } else {
       for (const t of doc.checklist) {
-        lines.push(`- [${t.completed ? 'x' : ' '}] ${t.title} (${t.owner})`);
+        lines.push(`- [${t.completed ? 'x' : ' '}] ${t.title} (${t.ownerLabel})`);
       }
     }
     lines.push('');
@@ -259,14 +299,14 @@ export function renderPlainText(doc: DocumentModel): string {
   if (doc.selectedSections.responsibilities) {
     lines.push(`${secNum++}. RESPONSIBILITIES`);
     if (doc.responsibilities.length === 0) lines.push('To be confirmed.');
-    else for (const r of doc.responsibilities) lines.push(`- ${r.party}: ${r.responsibility}`);
+    else for (const r of doc.responsibilities) lines.push(`- ${r.party} [${r.status}]: ${r.responsibility}`);
     lines.push('');
   }
 
   if (doc.selectedSections.checklist) {
     lines.push(`${secNum++}. DELIVERABLES CHECKLIST`);
     if (doc.checklist.length === 0) lines.push('No confirmed deliverable tasks yet.');
-    else for (const t of doc.checklist) lines.push(`[${t.completed ? 'x' : ' '}] ${t.title} (${t.owner})`);
+    else for (const t of doc.checklist) lines.push(`[${t.completed ? 'x' : ' '}] ${t.title} (${t.ownerLabel})`);
     lines.push('');
   }
 

@@ -17,6 +17,7 @@ import type {
   TaskDependencyStatus,
 } from '../types/harofree';
 import { ImpactLevelBadge } from './DecisionImpactCard';
+import { formatOwnerLabel } from '../lib/analyzer';
 
 interface ConnectorPath {
   id: string;
@@ -371,7 +372,7 @@ export function DependencyMap({
                       <p className="text-[11px] text-[#556E52] dark:text-[#C7E9A5] mt-1.5">
                         {isBlocked
                           ? `Waiting on: ${t.blockerTitles.join(', ')}`
-                          : `${t.owner} task · Ready to proceed`}
+                          : `${formatOwnerLabel(t.owner, t.ownerSource)} · Ready to proceed`}
                       </p>
                     </button>
                   );

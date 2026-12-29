@@ -6,9 +6,10 @@ import { EmptyProjectPrompt } from '../components/EmptyProjectPrompt';
 import { Modal } from '../components/ConfirmModal';
 import { useProject } from '../state/projectStore';
 import { copyToClipboard } from '../lib/clipboard';
+import { formatOwnerLabel } from '../lib/analyzer';
 import type { TaskItem, TaskOwner } from '../types/harofree';
 
-type TaskFilter = 'all' | 'ready' | 'blocked' | 'pending' | 'completed' | 'Client' | 'Developer';
+type TaskFilter = 'all' | 'ready' | 'blocked' | 'pending' | 'completed' | 'Client' | 'Developer' | 'Unassigned';
 
 export function ChecklistPage() {
   const { state, metrics, taskMetrics, dependencyGraph, dispatch, showToast } = useProject();
@@ -27,6 +28,9 @@ export function ChecklistPage() {
     [state.findings]
   );
 
+  const effectiveOwner = (t: Pick<TaskItem, 'owner' | 'ownerSource'>): TaskOwner =>
+    !t.owner || t.owner === 'Unassigned' || t.ownerSource === 'unassigned' ? 'Unassigned' : t.owner;
+
   const filteredTasks = useMemo(() => {
     switch (filter) {
       case 'ready':
@@ -38,9 +42,11 @@ export function ChecklistPage() {
       case 'completed':
         return state.tasks.filter((t) => t.completed);
       case 'Client':
-        return state.tasks.filter((t) => t.owner === 'Client');
+        return state.tasks.filter((t) => effectiveOwner(t) === 'Client');
       case 'Developer':
-        return state.tasks.filter((t) => t.owner === 'Developer');
+        return state.tasks.filter((t) => effectiveOwner(t) === 'Developer');
+      case 'Unassigned':
+        return state.tasks.filter((t) => effectiveOwner(t) === 'Unassigned');
       default:
         return state.tasks;
     }
@@ -62,7 +68,7 @@ export function ChecklistPage() {
       `${state.projectTitle} — Deliverables Checklist`,
       `Completed: ${taskMetrics.completed} of ${taskMetrics.total}`,
       '',
-      ...state.tasks.map((t) => `[${t.completed ? 'x' : ' '}] ${t.title} (${t.owner})`),
+      ...state.tasks.map((t) => `[${t.completed ? 'x' : ' '}] ${t.title} (${formatOwnerLabel(t.owner, t.ownerSource)})`),
     ];
     const text = lines.join('\n');
     const res = await copyToClipboard(text);
@@ -157,8 +163,9 @@ export function ChecklistPage() {
               { key: 'blocked' as TaskFilter, label: `Blocked (${dependencyGraph.summary.blockedTasksCount})` },
               { key: 'pending' as TaskFilter, label: `Pending (${taskMetrics.pending})` },
               { key: 'completed' as TaskFilter, label: `Completed (${taskMetrics.completed})` },
-              { key: 'Client' as TaskFilter, label: `Client (${state.tasks.filter((t) => t.owner === 'Client').length})` },
-              { key: 'Developer' as TaskFilter, label: `Developer (${state.tasks.filter((t) => t.owner === 'Developer').length})` },
+              { key: 'Client' as TaskFilter, label: `Client (${state.tasks.filter((t) => effectiveOwner(t) === 'Client').length})` },
+              { key: 'Developer' as TaskFilter, label: `Developer (${state.tasks.filter((t) => effectiveOwner(t) === 'Developer').length})` },
+              { key: 'Unassigned' as TaskFilter, label: `Unassigned (${state.tasks.filter((t) => effectiveOwner(t) === 'Unassigned').length})` },
             ].map((t) => (
               <button
                 key={t.key}
@@ -252,8 +259,8 @@ export function ChecklistPage() {
                   </div>
 
                   <div className="md:col-span-2 pl-9 md:pl-0">
-                    <span className={`inline-flex px-2.5 py-0.5 rounded-md text-xs font-medium ${ownerBadge(task.owner)}`}>
-                      {task.owner}
+                    <span className={`inline-flex px-2.5 py-0.5 rounded-md text-xs font-medium ${ownerBadge(effectiveOwner(task))}`}>
+                      {formatOwnerLabel(task.owner, task.ownerSource)}
                     </span>
                   </div>
 

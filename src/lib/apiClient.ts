@@ -213,6 +213,7 @@ export async function analyzeRemote(
             : rf.explanation,
           conflictGroup: rf.conflictGroup,
           owner: rf.owner,
+          ownerSource: rf.ownerSource,
           kind: rf.kind ?? 'feature',
         };
       });

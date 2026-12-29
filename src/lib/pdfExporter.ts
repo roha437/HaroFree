@@ -129,14 +129,20 @@ export function buildPdfDefinition(doc: DocumentModel): TDocumentDefinitions {
       content.push({
         table: {
           headerRows: 1,
-          widths: [110, '*'],
+          widths: [85, 118, '*'],
           body: [
             [
               { text: 'Party', style: 'tableHeader' },
+              { text: 'Assignment status', style: 'tableHeader' },
               { text: 'Responsibility', style: 'tableHeader' },
             ],
             ...doc.responsibilities.map((r) => [
               { text: r.party, style: 'tableCell', bold: true },
+              {
+                text: r.status,
+                style: 'tableCell',
+                color: r.ownerSource === 'explicit' ? '#2E5D2C' : r.ownerSource === 'suggested' ? '#926000' : '#475569',
+              },
               { text: safeWrap(r.responsibility), style: 'tableCell' },
             ]),
           ],
@@ -162,7 +168,7 @@ export function buildPdfDefinition(doc: DocumentModel): TDocumentDefinitions {
     } else {
       content.push({
         stack: doc.checklist.map((t) => ({
-          text: `${t.completed ? '[x]' : '[ ]'}  ${safeWrap(t.title)} (${t.owner})`,
+          text: `${t.completed ? '[x]' : '[ ]'}  ${safeWrap(t.title)} (${t.ownerLabel})`,
           style: 'body',
           margin: [0, 0, 0, 3],
         })),
